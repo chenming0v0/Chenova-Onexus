@@ -7,8 +7,9 @@
 ### Added
 - 仓库立项与目录骨架：`server`、`tui`。
 - AGPL-3.0 许可证。
-- 架构定案：控制面（CF Workers + D1/KV，`cf-edge/`）与数据面（Rust 打洞服务器，`server/`）物理分离。
-- 用户账号体系归属 cf-edge：Workers API + D1/KV 免费存储，数据面零接触。
+- 架构定案：**两套后端并行**——cf-edge（TypeScript，CF Workers + D1/KV，公益/分布式）与 all-in-one（Rust 单二进制，VPS 一键全家桶：账号+信令+打洞+中继+风控）。
+- 用户账号体系：cf-edge 套件跑 Workers + D1/KV；all-in-one 整套在用户自己服务器，无需登录公益账号。
+- 可选管理 Web UI（`webui/`）：全家桶内嵌伺服，cf-edge 挂 Pages。
 
 ### Notes
 - 尚未开始编码；功能范围见大仓库 PLAN.md（信令 / 打洞判定 / 可选中继 / 风控 / TUI）。
