@@ -7,6 +7,7 @@
 ### Added
 - 仓库立项与目录骨架：`server`、`tui`。
 - AGPL-3.0 许可证。
+- 架构定案：控制面（CF Workers + D1/KV，`cf-edge/`）与数据面（Rust 打洞服务器，`server/`）物理分离。
 
 ### Notes
 - 尚未开始编码；功能范围见大仓库 PLAN.md（信令 / 打洞判定 / 可选中继 / 风控 / TUI）。
