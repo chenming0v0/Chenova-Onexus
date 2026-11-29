@@ -143,9 +143,15 @@ pub fn deploy_noninteractive(
     wizard.focus = 2;
     wizard.step = Step::Network;
     wizard.handle_enter();
-    if let Some(result) = &wizard.result {
-        println!("服务器 URL：{}", result.url);
-        println!("证书指纹：SHA256:{}", result.fingerprint);
+    match &wizard.result {
+        Some(result) => {
+            println!("服务器 URL：{}", result.url);
+            println!("证书指纹：SHA256:{}", result.fingerprint);
+            Ok(())
+        }
+        None => Err(anyhow::anyhow!(
+            "部署失败：{}",
+            wizard.error.as_deref().unwrap_or("未知错误")
+        )),
     }
-    Ok(())
 }
