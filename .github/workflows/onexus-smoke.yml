@@ -83,14 +83,13 @@ jobs:
       - name: 账号注册/登录/设备绑定冒烟
         working-directory: oreach/engine
         run: |
+          set -o pipefail
           USER_NAME="smoke_$(date +%s)_${RANDOM}"
-          DEVICE_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
           cargo run -p mofo-account-probe -- \
             --server https://127.0.0.1:47991 \
             --fingerprint "$ONEXUS_FP" \
             --user "$USER_NAME" \
-            --pass "smoke-password-123" \
-            --device-id "$DEVICE_ID" | tee "$GITHUB_WORKSPACE/smoke/account-smoke.log"
+            --pass "smoke-password-123" | tee "$GITHUB_WORKSPACE/smoke/account-smoke.log"
 
       - name: 停止 server
         if: always()
