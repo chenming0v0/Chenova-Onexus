@@ -19,5 +19,11 @@
 - 可选管理 Web UI（`webui/`）：全家桶内嵌伺服，cf-edge 挂 Pages。
 - 强制 HTTPS 定案：客户端拒绝明文；TUI 自动签发（ACME/自签名），「两项凭证」= URL + 证书指纹（TOFU 钉扎）。
 
+### Fixed
+- server 工作流补 tag 触发，打 `v*` 标签可正常产出 Release 资产。
+- TUI 生成的证书相对路径按配置文件所在目录解析，README 快速开始路径可直接启动。
+- 非交互 TUI 部署失败时返回非零退出码并输出具体原因。
+- Release 资产同时包含 server 与 TUI 可执行文件及 SHA256SUMS。
+
 ### Notes
 - M1 为骨架版本：账号与会话数据在 server 侧为内存态，重启即清；M2 再加 SQLite 落盘与中继。
