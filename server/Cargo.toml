@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [".", "crates/onexus-core", "crates/onexus-udp"]
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = "0.8"
+axum-server = { version = "0.9", features = ["tls-rustls"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
+rustls-pemfile = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+hmac = "0.13"
+base64 = "0.23"
+hex = "0.4"
+pbkdf2 = "0.13"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+toml = "1"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rcgen = "0.14"
+ratatui = "0.30"
+crossterm = "0.29"
+
+[package]
+name = "onexus-server"
+version = "0.1.0-m1"
+edition = "2021"
+description = "Chenova-Onexus all-in-one signaling server"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+onexus-core = { path = "crates/onexus-core" }
+onexus-udp = { path = "crates/onexus-udp" }
+axum = { workspace = true }
+axum-server = { workspace = true }
+tower-http = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+rustls-pemfile = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -26,6 +26,29 @@ tui/       # 全家桶的一键部署 TUI：装上软件 → 粘贴命令 → �
 
 打洞协调永远需要原始 UDP，所以两套里真正「打洞」的部分都在独立服务上：cf-edge 套件由配套打洞服务器承担，all-in-one 就是它自己。
 
+## M1 骨架状态
+
+- API 契约：`api/openapi.yaml`（OpenAPI 3.1，cf-edge 与 server 的单一事实源）。
+- `cf-edge/`：信令四端点 + 账号三端点 + 票据（HMAC）+ 限频 + D1 表结构；`npm ci && npx tsc --noEmit && npx vitest run && npx wrangler deploy --dry-run` 全绿。
+- `server/`：axum + rustls HTTPS（加载 PEM 证书），同一套 API + 内存存储 + UDP STUN Binding 响应；`cargo fmt/clippy/test` 全绿。
+- `tui/`：三步向导，生成自签证书与 `config.toml`，输出「URL + 证书指纹」两项凭证；也支持 `--noninteractive`。
+- `webui/`：静态占位页（M4 实现管理功能）。
+
+### 快速开始（all-in-one）
+
+```bash
+# 1. 生成证书与配置（交互向导，或非交互）
+cargo run --manifest-path tui/Cargo.toml --release -- --output-dir deploy --host 203.0.113.7 --noninteractive
+
+# 2. 启动服务
+cargo run --manifest-path server/Cargo.toml --release -- --config deploy/config.toml
+
+# 3. 查看证书指纹
+cargo run --manifest-path server/Cargo.toml --release -- --config deploy/config.toml --print-fingerprint
+```
+
+cf-edge 部署：创建 D1/KV 后填写 `cf-edge/wrangler.jsonc` 的 id，执行 `wrangler d1 execute mofo --file=schema.sql`，然后 `wrangler deploy`，并用 `wrangler secret put TICKET_SECRET` 配置票据密钥。
+
 ## 部署（全家桶）
 
 1. 安装软件，打开 TUI；

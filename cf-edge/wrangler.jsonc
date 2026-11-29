@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mofo-signal",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mofo",
+      "database_id": "<创建后填>"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "<创建后填>"
+    }
+  ],
+  "vars": {
+    "ENV": "production"
+  }
+  // TICKET_SECRET 用 wrangler secret put TICKET_SECRET 配置
+}

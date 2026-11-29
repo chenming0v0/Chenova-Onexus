@@ -1,6 +1,12 @@
 # Rust
 target/
 
+# Node / Cloudflare
+node_modules/
+dist-check/
+.dev.vars
+.wrangler/
+
 # IDE
 .idea/
 Thumbs.db

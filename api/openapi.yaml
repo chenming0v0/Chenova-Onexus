@@ -1,0 +1,470 @@
+openapi: 3.1.0
+info:
+  title: Chenova-Onexus Signaling & Account API
+  version: 0.1.0-m1
+  description: |
+    辰转星协议 v0 信令面与账号 API。cf-edge（Cloudflare Workers）与
+    server（Rust all-in-one）共用本文件作为唯一事实源。
+    规范正文见 Chenova-Ornova/spec/02-signaling-api.md。
+servers:
+  - url: https://signal.example.com
+    description: 部署后的信令后端
+tags:
+  - name: signaling
+    description: 设备注册、寻址、候选交换、会话登记
+  - name: account
+    description: 公益后端账号体系
+  - name: meta
+    description: 健康检查
+paths:
+  /healthz:
+    get:
+      tags: [meta]
+      operationId: healthz
+      summary: 健康检查
+      responses:
+        "200":
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  version:
+                    type: string
+                    example: 0.1.0-m1
+  /v0/register:
+    post:
+      tags: [signaling]
+      operationId: registerDevice
+      summary: 设备注册/续期，签发票据
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "200":
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v0/address:
+    post:
+      tags: [signaling]
+      operationId: lookupAddress
+      summary: 查询对端设备与候选地址
+      security:
+        - ticketAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddressRequest"
+      responses:
+        "200":
+          description: 对端信息（离线时 online=false 且候选为空）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddressResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v0/candidates:
+    post:
+      tags: [signaling]
+      operationId: submitCandidates
+      summary: 提交本设备候选；响应携带已就绪的对端候选
+      security:
+        - ticketAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CandidatesRequest"
+      responses:
+        "200":
+          description: 对端候选（可能为空数组，客户端轮询获取）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidatesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v0/session:
+    post:
+      tags: [signaling]
+      operationId: createSession
+      summary: 会话登记（双方各调一次，后端据此配对）
+      security:
+        - ticketAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRequest"
+      responses:
+        "200":
+          description: 会话登记成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/account/register:
+    post:
+      tags: [account]
+      operationId: accountRegister
+      summary: 注册账号
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountRegisterRequest"
+      responses:
+        "201":
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountRegisterResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/account/login:
+    post:
+      tags: [account]
+      operationId: accountLogin
+      summary: 登录，签发账号会话令牌
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountLoginRequest"
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountLoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/account/devices:
+    post:
+      tags: [account]
+      operationId: bindDevice
+      summary: 绑定设备到当前账号
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BindDeviceRequest"
+      responses:
+        "204":
+          description: 绑定成功
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+components:
+  securitySchemes:
+    ticketAuth:
+      type: http
+      scheme: bearer
+      description: /v0/register 获取的短期票据（TTL 300s）
+    sessionAuth:
+      type: http
+      scheme: bearer
+      description: /v1/account/login 获取的账号会话令牌（TTL 7 天）
+  responses:
+    BadRequest:
+      description: 请求非法
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: 票据或令牌无效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: 设备被拉黑
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: 目标不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: 冲突（用户名已存在/设备已绑其他账号）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: 触发限频
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Internal:
+      description: 服务器内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [device_id, ed25519_pub, udp_port]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+          description: ed25519 公钥 SHA-256 前 16 字节的 hex
+        ed25519_pub:
+          type: string
+          contentEncoding: base64
+          description: Ed25519 公钥（32 字节）
+        name:
+          type: string
+          maxLength: 64
+        udp_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+    RegisterResponse:
+      type: object
+      required: [ticket, expires_in, observed_addr, server_time]
+      properties:
+        ticket:
+          type: string
+          description: base64url 票据
+        expires_in:
+          type: integer
+          const: 300
+        observed_addr:
+          type: string
+          description: 服务端看到的来源 IP
+        server_time:
+          type: string
+          format: date-time
+    AddressRequest:
+      type: object
+      required: [target_device_id]
+      properties:
+        target_device_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    AddressResponse:
+      type: object
+      required: [target]
+      properties:
+        target:
+          $ref: "#/components/schemas/PeerInfo"
+    PeerInfo:
+      type: object
+      required: [device_id, ed25519_pub, online, candidates]
+      properties:
+        device_id:
+          type: string
+        ed25519_pub:
+          type: string
+        name:
+          type: string
+        online:
+          type: boolean
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candidate"
+    Candidate:
+      type: object
+      required: [type, ip, port]
+      properties:
+        type:
+          type: string
+          enum: [srflx, local]
+        ip:
+          type: string
+        port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+    CandidatesRequest:
+      type: object
+      required: [candidates]
+      properties:
+        candidates:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/Candidate"
+    CandidatesResponse:
+      type: object
+      required: [peer_candidates]
+      properties:
+        peer_candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candidate"
+    SessionRequest:
+      type: object
+      required: [target_device_id, local_candidates]
+      properties:
+        target_device_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        local_candidates:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/Candidate"
+    SessionResponse:
+      type: object
+      required: [session_id, expires_in]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        expires_in:
+          type: integer
+          const: 60
+    AccountRegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[A-Za-z0-9_-]+$"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    AccountRegisterResponse:
+      type: object
+      required: [account_id]
+      properties:
+        account_id:
+          type: string
+    AccountLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AccountLoginResponse:
+      type: object
+      required: [account_id, session_token, expires_in]
+      properties:
+        account_id:
+          type: string
+        session_token:
+          type: string
+        expires_in:
+          type: integer
+          description: 秒，604800 表示 7 天
+    BindDeviceRequest:
+      type: object
+      required: [device_id]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - INVALID_REQUEST
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - NOT_FOUND
+                - VERSION_MISMATCH
+                - USERNAME_TAKEN
+                - DEVICE_ALREADY_BOUND
+                - RATE_LIMITED
+                - INTERNAL
+            message:
+              type: string
+            retry_after:
+              type: integer
+              description: 仅 RATE_LIMITED 时出现，单位秒

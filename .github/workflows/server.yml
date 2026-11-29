@@ -1,0 +1,81 @@
+name: Onexus server CI
+
+on:
+  push:
+    branches: [dev, main]
+    tags: ["v*"]
+  pull_request:
+    paths: ["server/**", "tui/**", "api/**"]
+
+jobs:
+  server:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: 生成校验和
+        shell: pwsh
+        run: |
+          $exe = "target/release/onexus-server.exe"
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() + "  onexus-server.exe" | Set-Content SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onexus-server-windows
+          path: |
+            server/target/release/onexus-server.exe
+            server/SHA256SUMS
+
+  tui:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tui
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onexus-tui-windows
+          path: tui/target/release/onexus-tui.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [server, tui]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          pattern: onexus-*-windows
+          path: artifacts
+      - name: 整理产物
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cp artifacts/onexus-server-windows/onexus-server.exe "dist/Chenova-Onexus-server-${version}.exe"
+          cp artifacts/onexus-tui-windows/onexus-tui.exe "dist/Chenova-Onexus-tui-${version}.exe"
+          cd dist
+          sha256sum -- *.exe > SHA256SUMS
+          cat SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
