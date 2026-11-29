@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chenova-Onexus 管理面板</title>
+    <style>
+      body { font-family: system-ui, sans-serif; background: #101014; color: #e8e8ee; margin: 0; }
+      main { max-width: 720px; margin: 10vh auto; padding: 0 24px; }
+      h1 { font-size: 1.6rem; }
+      .card { background: #18181f; border: 1px solid #2a2a34; border-radius: 12px; padding: 20px; margin-top: 20px; }
+      code { background: #101014; padding: 2px 6px; border-radius: 6px; }
+      button { background: #3b5bdb; color: white; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+      #health { margin-top: 12px; color: #9ad19a; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Chenova-Onexus 管理面板</h1>
+      <div class="card">
+        <p>M1 占位页。管理功能（设备列表、会话历史、限频调整、黑名单、账号管理）计划在 M4 实现。</p>
+        <button id="check">检查 /healthz</button>
+        <p id="health"></p>
+      </div>
+      <div class="card">
+        <p>信令 API 规格见仓库 <code>api/openapi.yaml</code>（OpenAPI 3.1）。</p>
+      </div>
+    </main>
+    <script>
+      document.getElementById("check").addEventListener("click", async () => {
+        const target = document.getElementById("health");
+        try {
+          const response = await fetch("/healthz");
+          const data = await response.json();
+          target.textContent = `状态：${data.status}，版本：${data.version}`;
+        } catch (error) {
+          target.textContent = `检查失败：${error}`;
+        }
+      });
+    </script>
+  </body>
+</html>

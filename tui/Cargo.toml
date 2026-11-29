@@ -1,0 +1,15 @@
+[package]
+name = "onexus-tui"
+version = "0.1.0-m1"
+edition = "2021"
+description = "Chenova-Onexus 部署向导"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+onexus-core = { path = "../server/crates/onexus-core" }
+ratatui = "0.30"
+crossterm = "0.29"
+rcgen = "0.14"
+sha2 = "0.11"
+anyhow = "1"
+uuid = { version = "1", features = ["v4"] }
