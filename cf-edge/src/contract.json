@@ -1,0 +1,3070 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
+  "info": {
+    "title": "Chenova-Onexus HTTP 控制面",
+    "version": "0.1.0-control2.1",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://{host}",
+      "variables": {
+        "host": {
+          "default": "localhost"
+        }
+      }
+    }
+  ],
+  "x-contract-stage": "implemented",
+  "x-release-policy": "运行验收与打包由 CI 完成；发布须以两套实现的实际 CI 记录为依据。",
+  "x-transport-policy": {
+    "https_required": true,
+    "tls_fingerprint": "sha256_leaf_certificate_der_hex",
+    "private_key_upload": false,
+    "udp_in_openapi": false
+  },
+  "x-rate-limits": [
+    {
+      "operation_ids": [
+        "register_account"
+      ],
+      "key": "ip",
+      "limit": 5,
+      "window_seconds": 3600
+    },
+    {
+      "operation_ids": [
+        "login"
+      ],
+      "key": "ip_and_normalized_username",
+      "limit": 10,
+      "window_seconds": 60
+    },
+    {
+      "operation_ids": [
+        "login"
+      ],
+      "key": "ip",
+      "limit": 60,
+      "window_seconds": 60
+    },
+    {
+      "operation_ids": [
+        "create_device_challenge",
+        "register_device"
+      ],
+      "key": "account",
+      "limit": 10,
+      "window_seconds": 60
+    },
+    {
+      "operation_ids": [
+        "create_session"
+      ],
+      "key": "device",
+      "limit": 10,
+      "window_seconds": 60
+    },
+    {
+      "operation_ids": [
+        "poll_mailbox",
+        "publish_candidates"
+      ],
+      "key": "device_and_operation",
+      "limit": 1,
+      "window_seconds": 2
+    },
+    {
+      "operation_ids": [
+        "renew_device_lease"
+      ],
+      "key": "device",
+      "limit": 1,
+      "window_seconds": 30
+    },
+    {
+      "operation_ids": [
+        "get_health",
+        "get_capabilities"
+      ],
+      "key": "ip",
+      "limit": 60,
+      "window_seconds": 60
+    }
+  ],
+  "x-rate-limit-default": {
+    "key": "authenticated_principal_or_public_ip",
+    "limit": 60,
+    "window_seconds": 60
+  },
+  "security": [
+    {
+      "account_bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "meta"
+    },
+    {
+      "name": "auth"
+    },
+    {
+      "name": "accounts"
+    },
+    {
+      "name": "devices"
+    },
+    {
+      "name": "signaling"
+    }
+  ],
+  "paths": {
+    "/v0/health": {
+      "get": {
+        "operationId": "get_health",
+        "tags": [
+          "meta"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HealthResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/capabilities": {
+      "get": {
+        "operationId": "get_capabilities",
+        "tags": [
+          "meta"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CapabilitiesResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/register": {
+      "post": {
+        "operationId": "register_account",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "accounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/AccountResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/login": {
+      "post": {
+        "operationId": "login",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "accounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AccountSessionResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "accounts",
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/NoContent"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/account": {
+      "get": {
+        "operationId": "get_account",
+        "tags": [
+          "accounts"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "accounts",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AccountResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/device_challenges": {
+      "post": {
+        "operationId": "create_device_challenge",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/DeviceChallengeResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/devices": {
+      "post": {
+        "operationId": "register_device",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDeviceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/DeviceRegistrationResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          },
+          "200": {
+            "$ref": "#/components/responses/DeviceRegistrationResponse"
+          }
+        }
+      },
+      "get": {
+        "operationId": "list_devices",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          },
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DeviceListResponse"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/devices/{device_id}": {
+      "get": {
+        "operationId": "get_device",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          },
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DeviceResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_device",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDeviceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DeviceResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revoke_device",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/NoContent"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/devices/{device_id}/lease": {
+      "put": {
+        "operationId": "renew_device_lease",
+        "tags": [
+          "devices"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "devices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LeaseResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/mailbox": {
+      "get": {
+        "operationId": "poll_mailbox",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MailboxPageResponse"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions": {
+      "post": {
+        "operationId": "create_session",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/SessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      },
+      "get": {
+        "operationId": "list_sessions",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SessionListResponse"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}": {
+      "get": {
+        "operationId": "get_session",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}/accept": {
+      "post": {
+        "operationId": "accept_session",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AcceptedSessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}/reject": {
+      "post": {
+        "operationId": "reject_session",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RejectedSessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}/candidates": {
+      "put": {
+        "operationId": "publish_candidates",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishCandidatesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CandidateReceiptResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}/close": {
+      "post": {
+        "operationId": "close_session",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ClosedSessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "account_bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque a1_ token"
+      },
+      "device_bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque d1_ token"
+      }
+    },
+    "parameters": {
+      "DeviceId": {
+        "name": "device_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/DeviceId"
+        }
+      },
+      "SessionId": {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ObjectId"
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Cursor"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ObjectId"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Gone": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "UnsupportedMedia": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "required": true
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unexpected": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "HealthResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Health"
+            }
+          }
+        }
+      },
+      "CapabilitiesResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Capabilities"
+            }
+          }
+        }
+      },
+      "AccountResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Account"
+            }
+          }
+        }
+      },
+      "AccountSessionResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AccountSession"
+            }
+          }
+        }
+      },
+      "NoContent": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "DeviceChallengeResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DeviceChallenge"
+            }
+          }
+        }
+      },
+      "DeviceRegistrationResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DeviceRegistration"
+            }
+          }
+        }
+      },
+      "DeviceListResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DeviceList"
+            }
+          }
+        }
+      },
+      "DeviceResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Device"
+            }
+          }
+        }
+      },
+      "LeaseResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Lease"
+            }
+          }
+        }
+      },
+      "MailboxPageResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MailboxPage"
+            }
+          }
+        }
+      },
+      "SessionResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
+      "SessionListResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SessionList"
+            }
+          }
+        }
+      },
+      "CandidateReceiptResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CandidateReceipt"
+            }
+          }
+        }
+      },
+      "AcceptedSessionResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
+      "RejectedSessionResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
+      "ClosedSessionResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ObjectId": {
+        "type": "string",
+        "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+        "minLength": 32,
+        "maxLength": 32
+      },
+      "DeviceId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "minLength": 64,
+        "maxLength": 64
+      },
+      "Timestamp": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "PublicKeyBytes": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "minLength": 43,
+        "maxLength": 43
+      },
+      "Nonce": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "minLength": 43,
+        "maxLength": 43
+      },
+      "Signature": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{86}$",
+        "minLength": 86,
+        "maxLength": 86
+      },
+      "Cursor": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "minLength": 1,
+        "maxLength": 512
+      },
+      "Username": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]{3,32}$",
+        "minLength": 3,
+        "maxLength": 32
+      },
+      "Password": {
+        "type": "string",
+        "format": "password",
+        "writeOnly": true,
+        "minLength": 12,
+        "maxLength": 128
+      },
+      "DisplayName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "IdentityKeyInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm",
+          "public_key"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "Ed25519"
+            ]
+          },
+          "public_key": {
+            "$ref": "#/components/schemas/PublicKeyBytes"
+          }
+        }
+      },
+      "IdentityKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "algorithm",
+          "public_key",
+          "fingerprint_sha256"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "Ed25519"
+            ]
+          },
+          "public_key": {
+            "$ref": "#/components/schemas/PublicKeyBytes"
+          },
+          "fingerprint_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_id",
+          "username",
+          "created_at"
+        ],
+        "properties": {
+          "account_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "RegisterAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          },
+          "invite_code": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        }
+      },
+      "AccountSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_at",
+          "account"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "pattern": "^a1_[A-Za-z0-9_-]{43}$"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          }
+        }
+      },
+      "ChallengeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "identity_key"
+        ],
+        "properties": {
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "identity_key": {
+            "$ref": "#/components/schemas/IdentityKeyInput"
+          }
+        }
+      },
+      "DeviceChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challenge_id",
+          "nonce",
+          "expires_at",
+          "server_instance_id",
+          "normalized_https_origin",
+          "account_subject",
+          "device_id",
+          "identity_key",
+          "signing_input"
+        ],
+        "properties": {
+          "challenge_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/Nonce"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "server_instance_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "normalized_https_origin": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://",
+            "maxLength": 512
+          },
+          "account_subject": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "identity_key": {
+            "$ref": "#/components/schemas/IdentityKeyInput"
+          },
+          "signing_input": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 2048
+          }
+        }
+      },
+      "RegisterDeviceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challenge_id",
+          "device_id",
+          "identity_key",
+          "proof",
+          "display_name",
+          "platform"
+        ],
+        "properties": {
+          "challenge_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "identity_key": {
+            "$ref": "#/components/schemas/IdentityKeyInput"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "windows",
+              "android"
+            ]
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "display_name",
+          "platform",
+          "identity_key",
+          "online",
+          "accepting_sessions",
+          "lease_expires_at",
+          "created_at"
+        ],
+        "properties": {
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "windows",
+              "android"
+            ]
+          },
+          "identity_key": {
+            "$ref": "#/components/schemas/IdentityKey"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "accepting_sessions": {
+            "type": "boolean"
+          },
+          "lease_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "DeviceRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device",
+          "device_token",
+          "expires_at"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "device_token": {
+            "type": "string",
+            "pattern": "^d1_[A-Za-z0-9_-]{43}$"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "UpdateDeviceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          }
+        }
+      },
+      "DeviceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/Cursor"
+          }
+        }
+      },
+      "LeaseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accepting_sessions"
+        ],
+        "properties": {
+          "accepting_sessions": {
+            "type": "boolean"
+          },
+          "listen_window_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
+          }
+        }
+      },
+      "Lease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lease_expires_at",
+          "heartbeat_after_seconds"
+        ],
+        "properties": {
+          "lease_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "heartbeat_after_seconds": {
+            "type": "integer",
+            "minimum": 30
+          },
+          "listening_until": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "WireVersion": {
+        "type": "string",
+        "enum": [
+          "ornova/0.1"
+        ]
+      },
+      "SessionCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_device_id",
+          "wire_version",
+          "requested_grant"
+        ],
+        "properties": {
+          "target_device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "wire_version": {
+            "$ref": "#/components/schemas/WireVersion"
+          },
+          "requested_grant": {
+            "type": "string",
+            "enum": [
+              "diagnostic_echo"
+            ]
+          }
+        }
+      },
+      "SessionPeer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "identity_key"
+        ],
+        "properties": {
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "identity_key": {
+            "$ref": "#/components/schemas/IdentityKey"
+          }
+        }
+      },
+      "Admission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "context_id",
+          "admission_secret",
+          "expires_at"
+        ],
+        "properties": {
+          "context_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "admission_secret": {
+            "$ref": "#/components/schemas/Nonce"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "Candidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "transport",
+          "address",
+          "port",
+          "expires_at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "host",
+              "srflx"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "udp"
+            ]
+          },
+          "address": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "ipv4",
+                "maxLength": 15
+              },
+              {
+                "type": "string",
+                "format": "ipv6",
+                "maxLength": 45
+              }
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "CandidateSet": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "candidate_generation",
+          "candidates"
+        ],
+        "properties": {
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "candidate_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "maxItems": 8
+          }
+        }
+      },
+      "PublishCandidatesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "candidate_generation",
+          "candidates"
+        ],
+        "properties": {
+          "candidate_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "maxItems": 8
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "initiator",
+          "target",
+          "wire_version",
+          "requested_grant",
+          "state",
+          "revision",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "initiator": {
+            "$ref": "#/components/schemas/SessionPeer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SessionPeer"
+          },
+          "wire_version": {
+            "$ref": "#/components/schemas/WireVersion"
+          },
+          "requested_grant": {
+            "type": "string",
+            "enum": [
+              "diagnostic_echo"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected",
+              "closed",
+              "expired"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "admission": {
+            "$ref": "#/components/schemas/Admission"
+          },
+          "candidate_sets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateSet"
+            },
+            "maxItems": 2
+          },
+          "close_reason": {
+            "type": "string",
+            "enum": [
+              "user_cancelled",
+              "connect_failed",
+              "coordination_complete",
+              "device_revoked",
+              "account_suspended"
+            ]
+          }
+        }
+      },
+      "SessionList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/Cursor"
+          }
+        }
+      },
+      "SessionDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "CloseSessionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "user_cancelled",
+              "connect_failed",
+              "coordination_complete"
+            ]
+          }
+        }
+      },
+      "CandidateReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "candidate_generation",
+          "session_revision"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "candidate_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "session_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "MailboxEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "session_id",
+          "session_revision",
+          "event_type",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$"
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "session_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "session_requested",
+              "session_accepted",
+              "session_rejected",
+              "candidates_updated",
+              "session_closed",
+              "session_expired"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "MailboxPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor",
+          "poll_after_ms",
+          "polling_until"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailboxEvent"
+            },
+            "maxItems": 50
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/Cursor"
+          },
+          "poll_after_ms": {
+            "type": "integer",
+            "minimum": 2000
+          },
+          "polling_until": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "UdpEndpoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "host",
+          "port",
+          "transport"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "udp"
+            ]
+          }
+        }
+      },
+      "Limits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_request_body_bytes",
+          "max_page_size",
+          "max_devices_per_account",
+          "max_candidates_per_device",
+          "max_pending_sessions_per_device",
+          "max_mailbox_events_per_device",
+          "account_token_ttl_seconds",
+          "device_token_ttl_seconds",
+          "challenge_ttl_seconds",
+          "lease_ttl_seconds",
+          "heartbeat_after_seconds",
+          "pending_session_ttl_seconds",
+          "accepted_session_ttl_seconds",
+          "admission_ttl_seconds",
+          "mailbox_retention_seconds",
+          "terminal_session_retention_seconds",
+          "list_cursor_ttl_seconds",
+          "poll_after_ms",
+          "listen_window_seconds",
+          "idempotency_ttl_seconds",
+          "punch_ticket_ttl_seconds",
+          "relay_allocation_ttl_seconds"
+        ],
+        "properties": {
+          "max_request_body_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "max_page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "max_devices_per_account": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "max_candidates_per_device": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "max_pending_sessions_per_device": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "max_mailbox_events_per_device": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          },
+          "account_token_ttl_seconds": {
+            "type": "integer",
+            "const": 86400
+          },
+          "device_token_ttl_seconds": {
+            "type": "integer",
+            "const": 2592000
+          },
+          "challenge_ttl_seconds": {
+            "type": "integer",
+            "const": 60
+          },
+          "lease_ttl_seconds": {
+            "type": "integer",
+            "const": 90
+          },
+          "heartbeat_after_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "pending_session_ttl_seconds": {
+            "type": "integer",
+            "const": 60
+          },
+          "accepted_session_ttl_seconds": {
+            "type": "integer",
+            "const": 120
+          },
+          "admission_ttl_seconds": {
+            "type": "integer",
+            "const": 60
+          },
+          "mailbox_retention_seconds": {
+            "type": "integer",
+            "const": 300
+          },
+          "terminal_session_retention_seconds": {
+            "type": "integer",
+            "const": 300
+          },
+          "list_cursor_ttl_seconds": {
+            "type": "integer",
+            "const": 300
+          },
+          "poll_after_ms": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 60000
+          },
+          "listen_window_seconds": {
+            "type": "integer",
+            "const": 120
+          },
+          "idempotency_ttl_seconds": {
+            "type": "integer",
+            "const": 600
+          },
+          "punch_ticket_ttl_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "relay_allocation_ttl_seconds": {
+            "type": "integer",
+            "const": 60
+          }
+        }
+      },
+      "Features": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accounts",
+          "devices",
+          "signaling_mailbox",
+          "punch",
+          "relay",
+          "admin",
+          "e2ee_handshake",
+          "media"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "boolean"
+          },
+          "devices": {
+            "type": "boolean"
+          },
+          "signaling_mailbox": {
+            "type": "boolean"
+          },
+          "punch": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "e2ee_handshake": {
+            "type": "boolean"
+          },
+          "media": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "service_version",
+          "server_time"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ]
+          },
+          "service_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_version",
+          "contract_version",
+          "server_instance_id",
+          "implementation",
+          "deployment_mode",
+          "registration_mode",
+          "server_time",
+          "features",
+          "wire_versions",
+          "stun_endpoints",
+          "limits"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "enum": [
+              "v0"
+            ]
+          },
+          "contract_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "server_instance_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "implementation": {
+            "type": "string",
+            "enum": [
+              "cf_edge",
+              "rust_server"
+            ]
+          },
+          "deployment_mode": {
+            "type": "string",
+            "enum": [
+              "public",
+              "self_hosted"
+            ]
+          },
+          "registration_mode": {
+            "type": "string",
+            "enum": [
+              "open",
+              "invite",
+              "closed"
+            ]
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "features": {
+            "$ref": "#/components/schemas/Features"
+          },
+          "wire_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WireVersion"
+            },
+            "maxItems": 4
+          },
+          "stun_endpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UdpEndpoint"
+            },
+            "maxItems": 4
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "request_id"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "INVALID_REQUEST",
+                  "UNAUTHENTICATED",
+                  "INVALID_CREDENTIALS",
+                  "FORBIDDEN",
+                  "REGISTRATION_CLOSED",
+                  "INVITE_INVALID",
+                  "NOT_FOUND",
+                  "USERNAME_TAKEN",
+                  "DEVICE_ID_CONFLICT",
+                  "DEVICE_OFFLINE",
+                  "STATE_CONFLICT",
+                  "IDEMPOTENCY_CONFLICT",
+                  "CHALLENGE_EXPIRED",
+                  "SESSION_EXPIRED",
+                  "CURSOR_EXPIRED",
+                  "POLL_WINDOW_CLOSED",
+                  "PAYLOAD_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "UNSUPPORTED_PROTOCOL",
+                  "RELAY_UNAVAILABLE",
+                  "RATE_LIMITED",
+                  "QUOTA_EXCEEDED",
+                  "STORE_UNAVAILABLE",
+                  "PUNCH_UNAVAILABLE",
+                  "FEATURE_UNAVAILABLE",
+                  "INTERNAL_ERROR"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "request_id": {
+                "$ref": "#/components/schemas/ObjectId"
+              },
+              "retry_after_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              }
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "schema": {
+          "type": "string",
+          "const": "no-store"
+        },
+        "required": true
+      },
+      "RequestId": {
+        "schema": {
+          "$ref": "#/components/schemas/ObjectId"
+        },
+        "required": true
+      }
+    }
+  }
+}

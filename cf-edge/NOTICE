@@ -1,0 +1,9 @@
+Chenova-Onexus CF control plane 0.1.0-control2.1
+Copyright (c) 2026 Chenova contributors
+SPDX-License-Identifier: AGPL-3.0-only
+
+自有源码依 AGPL-3.0-only 分发，完整文本见 LICENSE。
+对应源码见 corresponding-source.tar.gz；公开服务保留源代码入口。
+生产 Worker 使用 Cloudflare Workers 和 Node 兼容标准 API，无打包第三方业务运行时依赖。
+TypeScript、Wrangler、Vitest、Cloudflare Vitest 插件、AJV、Redocly 为构建或测试工具，
+固定版本、完整依赖与各自许可元数据由 package-lock.json 和工具包记录。

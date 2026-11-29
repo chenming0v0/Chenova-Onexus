@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+extends:
+  - recommended
+rules:
+  no-unresolved-refs: error
+  operation-operationId-unique: error
+  operation-parameters-unique: error
+  no-invalid-media-type-examples: error
+  no-invalid-schema-examples: error
+  info-contact: off

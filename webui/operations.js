@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 从 openapi.yaml 生成；用 verify_openapi.py --sync 更新。
+export const operations = {
+  "get_health": {
+    "method": "GET",
+    "path": "/v0/health"
+  },
+  "get_capabilities": {
+    "method": "GET",
+    "path": "/v0/capabilities"
+  },
+  "register_account": {
+    "method": "POST",
+    "path": "/v0/auth/register"
+  },
+  "login": {
+    "method": "POST",
+    "path": "/v0/auth/login"
+  },
+  "logout": {
+    "method": "POST",
+    "path": "/v0/auth/logout"
+  },
+  "get_account": {
+    "method": "GET",
+    "path": "/v0/account"
+  },
+  "create_device_challenge": {
+    "method": "POST",
+    "path": "/v0/device_challenges"
+  },
+  "register_device": {
+    "method": "POST",
+    "path": "/v0/devices"
+  },
+  "list_devices": {
+    "method": "GET",
+    "path": "/v0/devices"
+  },
+  "get_device": {
+    "method": "GET",
+    "path": "/v0/devices/{device_id}"
+  },
+  "update_device": {
+    "method": "PATCH",
+    "path": "/v0/devices/{device_id}"
+  },
+  "revoke_device": {
+    "method": "DELETE",
+    "path": "/v0/devices/{device_id}"
+  },
+  "renew_device_lease": {
+    "method": "PUT",
+    "path": "/v0/devices/{device_id}/lease"
+  },
+  "poll_mailbox": {
+    "method": "GET",
+    "path": "/v0/mailbox"
+  },
+  "create_session": {
+    "method": "POST",
+    "path": "/v0/sessions"
+  },
+  "list_sessions": {
+    "method": "GET",
+    "path": "/v0/sessions"
+  },
+  "get_session": {
+    "method": "GET",
+    "path": "/v0/sessions/{session_id}"
+  },
+  "accept_session": {
+    "method": "POST",
+    "path": "/v0/sessions/{session_id}/accept"
+  },
+  "reject_session": {
+    "method": "POST",
+    "path": "/v0/sessions/{session_id}/reject"
+  },
+  "publish_candidates": {
+    "method": "PUT",
+    "path": "/v0/sessions/{session_id}/candidates"
+  },
+  "close_session": {
+    "method": "POST",
+    "path": "/v0/sessions/{session_id}/close"
+  }
+};

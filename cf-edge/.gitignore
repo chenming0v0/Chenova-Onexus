@@ -1,0 +1,8 @@
+.dev.vars*
+.env*
+.wrangler/
+node_modules/
+dist/
+worker-configuration.d.ts
+test-results/
+test/generated/

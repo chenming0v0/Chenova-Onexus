@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "onexus-control2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "control2": {
+      "name": "onexus-control2",
+      "vars": {
+        "PUBLIC_ORIGIN": "https://onexus.example.com",
+        "REGISTRATION_MODE": "closed",
+        "CORS_ORIGINS": "",
+        "DEPLOYMENT_MODE": "public"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "onexus-control2",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "PUBLIC_CONFIG",
+          "id": "00000000000000000000000000000000"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/5 * * * *"
+        ]
+      }
+    }
+  }
+}

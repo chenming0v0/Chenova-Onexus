@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+export interface Bindings {
+  DB: D1Database;
+  PUBLIC_CONFIG?: KVNamespace;
+  PUBLIC_ORIGIN: string;
+  REGISTRATION_MODE?: string;
+  CORS_ORIGINS?: string;
+  DEPLOYMENT_MODE?: string;
+}
+export interface Principal { kind: "account" | "device"; account_id: string; device_id: string | null; token_hash: string }
+export interface Context { env: Bindings; request: Request; url: URL; now: number; requestId: string; principal?: Principal }
+export interface AccountRow { account_id: string; username: string; created_at: number; salt: string; password_hash: string; state: string }
+export interface DeviceRow { device_id: string; account_id: string; public_key: string; fingerprint: string; display_name: string; platform: string; created_at: number; revoked_at: number | null; lease_expires_at: number; listening_until: number; polling_until: number; pruned_through: string }
+export interface IdentityInput { algorithm: "Ed25519"; public_key: string }
+export interface Candidate { kind: "host" | "srflx"; transport: "udp"; address: string; port: number; expires_at: number }
+export interface SessionRow { session_id: string; account_id: string; initiator_id: string; target_id: string; state: string; revision: number; created_at: number; expires_at: number; terminal_at: number | null; context_id: string | null; admission_secret: string | null; admission_expires_at: number | null; close_reason: string | null; initiator_key: string; initiator_fingerprint: string; target_key: string; target_fingerprint: string; initiator_generation: number; target_generation: number; initiator_candidates: string; target_candidates: string; initiator_body_hash: string | null; target_body_hash: string | null; initiator_receipt: number; target_receipt: number }
