@@ -28,7 +28,7 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *tx)
         .await?;
-    if version > 2 {
+    if version > 3 {
         return Err("数据库版本高于当前程序".into());
     }
     if version == 0 {
@@ -38,6 +38,11 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     }
     if version < 2 {
         sqlx::raw_sql(include_str!("../migrations/0002_transport_identity.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 3 {
+        sqlx::raw_sql(include_str!("../migrations/0003_session_grant.sql"))
             .execute(&mut *tx)
             .await?;
     }
@@ -96,8 +101,8 @@ pub async fn event(
     kind: &str,
     now: i64,
 ) -> ApiResult<()> {
-    sqlx::query("INSERT INTO events(device_id,session_id,session_revision,event_type,created_at,expires_at) VALUES (?,?,?,?,?,?)")
-        .bind(device).bind(session).bind(revision).bind(kind).bind(now).bind(now+300).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO events(device_id,session_id,session_revision,event_type,created_at,expires_at,requested_grant) SELECT ?,session_id,?,?,?,?,requested_grant FROM sessions WHERE session_id=?")
+        .bind(device).bind(revision).bind(kind).bind(now).bind(now+300).bind(session).execute(&mut *db).await?;
     sqlx::query("UPDATE devices SET mailbox_floor=max(mailbox_floor,coalesce((SELECT max(event_id) FROM (SELECT event_id FROM events WHERE device_id=? ORDER BY event_id DESC LIMIT -1 OFFSET 128)),0)) WHERE device_id=?")
         .bind(device).bind(device).execute(&mut *db).await?;
     sqlx::query("DELETE FROM events WHERE device_id=? AND event_id<=(SELECT mailbox_floor FROM devices WHERE device_id=?)").bind(device).bind(device).execute(db).await?;

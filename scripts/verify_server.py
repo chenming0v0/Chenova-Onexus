@@ -44,7 +44,7 @@ def static(spec_path):
     db = sqlite3.connect(":memory:")
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
     queries = 0
     for path in (ROOT / "server/src").rglob("*.rs"):
         for query in re.findall(r'(?:query|query_scalar)(?:::[^\n]*?)?\(\s*"([^"\n]*)"', path.read_text(encoding="utf-8")):
@@ -66,7 +66,10 @@ def runtime(binaries):
     import udp_cases
     import certificate_cases
     import shared_contract
+    import grant_migration
+    grant_migration.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries)
+    shared_contract.check(ROOT, binaries, "media_grant")
     with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
         harness = Harness(ROOT, binaries, temp)
         try:
@@ -77,7 +80,8 @@ def runtime(binaries):
             report = {"result": "passed", "operations": sorted(harness.covered), "https": True,
                       "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
                       "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True,
-                      "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
+                      "media_grant_scenario": "cf-edge/scripts/media-grant-scenario.mjs",
+                      "media_grant_lifecycle": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
             (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
             print("真实 HTTPS/21 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")

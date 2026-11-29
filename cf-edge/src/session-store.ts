@@ -28,7 +28,7 @@ export function sessionView(s:SessionRow,now:number) {
     return [{device_id:role==="initiator"?s.initiator_id:s.target_id,candidate_generation:generation,transport_identity:JSON.parse(identity),candidates:candidates.filter(x=>x.expires_at>now)}];
   });
   return {session_id:s.session_id,initiator:peer(s.initiator_id,s.initiator_key,s.initiator_fingerprint),target:peer(s.target_id,s.target_key,s.target_fingerprint),
-    wire_version:"ornova/0.2",requested_grant:"diagnostic_echo",state:s.state,revision:s.revision,created_at:s.created_at,expires_at:s.expires_at,
+    wire_version:"ornova/0.2",requested_grant:s.requested_grant,state:s.state,revision:s.revision,created_at:s.created_at,expires_at:s.expires_at,
     ...(active?{candidate_sets:sets}:{}),...(active&&(s.admission_expires_at??0)>now&&s.admission_secret?{admission:{context_id:s.context_id,admission_secret:s.admission_secret,expires_at:s.admission_expires_at}}:{}),
     ...(s.close_reason?{close_reason:s.close_reason}:{})};
 }

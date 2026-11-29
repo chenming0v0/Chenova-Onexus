@@ -1050,7 +1050,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SessionDecisionRequest"
+                "$ref": "#/components/schemas/SessionAcceptRequest"
               }
             }
           }
@@ -2314,6 +2314,13 @@
           "ornova/0.2"
         ]
       },
+      "SessionGrant": {
+        "type": "string",
+        "enum": [
+          "diagnostic_echo",
+          "media_session"
+        ]
+      },
       "SessionCreateRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -2330,10 +2337,7 @@
             "$ref": "#/components/schemas/WireVersion"
           },
           "requested_grant": {
-            "type": "string",
-            "enum": [
-              "diagnostic_echo"
-            ]
+            "$ref": "#/components/schemas/SessionGrant"
           }
         }
       },
@@ -2539,10 +2543,7 @@
             "$ref": "#/components/schemas/WireVersion"
           },
           "requested_grant": {
-            "type": "string",
-            "enum": [
-              "diagnostic_echo"
-            ]
+            "$ref": "#/components/schemas/SessionGrant"
           },
           "state": {
             "type": "string",
@@ -2603,6 +2604,24 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/Cursor"
+          }
+        }
+      },
+      "SessionAcceptRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "expected_grant": {
+            "$ref": "#/components/schemas/SessionGrant",
+            "default": "diagnostic_echo"
           }
         }
       },
@@ -2668,6 +2687,7 @@
           "event_id",
           "session_id",
           "session_revision",
+          "requested_grant",
           "event_type",
           "created_at",
           "expires_at"
@@ -2684,6 +2704,9 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 2147483647
+          },
+          "requested_grant": {
+            "$ref": "#/components/schemas/SessionGrant"
           },
           "event_type": {
             "type": "string",

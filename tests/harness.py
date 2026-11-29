@@ -35,7 +35,7 @@ def port(udp=False):
 
 
 class Harness:
-    def __init__(self, root, binaries, temp):
+    def __init__(self, root, binaries, temp, before_start=None):
         self.root = Path(root)
         self.temp = Path(temp)
         suffix = ".exe" if os.name == "nt" else ""
@@ -57,6 +57,8 @@ class Harness:
         self.cert = self.data / "tls-cert.pem"
         self.pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.cert.read_text())).hexdigest()
         self.context = ssl.create_default_context(cafile=str(self.cert))
+        if before_start:
+            before_start(self)
         self.start()
 
     def command(self, *args, success=True):

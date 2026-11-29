@@ -36,12 +36,39 @@ def walk(value):
         for v in value:
             yield from walk(v)
 
+def verify_grants(spec):
+    schemas = spec["components"]["schemas"]
+    assert schemas["SessionGrant"]["enum"] == ["diagnostic_echo", "media_session"]
+    grant_ref = "#/components/schemas/SessionGrant"
+    for name in ("SessionCreateRequest", "Session", "MailboxEvent"):
+        schema = schemas[name]
+        assert "requested_grant" in schema["required"], name
+        assert schema["properties"]["requested_grant"]["$ref"] == grant_ref, name
+        assert schema["additionalProperties"] is False, name
+    accept = schemas["SessionAcceptRequest"]
+    assert accept["required"] == ["expected_revision"]
+    assert accept["properties"]["expected_grant"]["$ref"] == grant_ref
+    assert accept["properties"]["expected_grant"]["default"] == "diagnostic_echo"
+    assert accept["additionalProperties"] is False
+    for name in ("SessionDecisionRequest", "CloseSessionRequest", "PublishCandidatesRequest"):
+        assert "requested_grant" not in schemas[name]["properties"]
+        assert "expected_grant" not in schemas[name]["properties"]
+        assert schemas[name]["additionalProperties"] is False
+    for action, name in (("accept", "SessionAcceptRequest"), ("reject", "SessionDecisionRequest")):
+        operation = spec["paths"][f"/v0/sessions/{{session_id}}/{action}"]["post"]
+        assert operation["requestBody"]["content"]["application/json"]["schema"]["$ref"] == f"#/components/schemas/{name}"
+    for name in ("SessionCreateRequest", "Session"):
+        assert {item["requested_grant"] for item in schemas[name]["examples"]} == {"diagnostic_echo", "media_session"}
+    assert schemas["WireVersion"]["enum"] == ["ornova/0.2"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
     args = parser.parse_args()
     spec = yaml.load((ROOT / "openapi.yaml").read_text(encoding="utf-8"), Loader=UniqueLoader)
     assert spec["openapi"] == "3.1.0"
+    verify_grants(spec)
     operations = {}
     for path, methods in spec["paths"].items():
         assert path.startswith("/v0/")

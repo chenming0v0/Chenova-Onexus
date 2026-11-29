@@ -37,7 +37,7 @@ pub async fn poll(
     let mut items = Vec::new();
     for row in rows {
         watermark = row.get("event_id");
-        items.push(json!({"event_id":watermark.to_string(),"session_id":row.get::<String,_>("session_id"),"session_revision":row.get::<i64,_>("session_revision"),"event_type":row.get::<String,_>("event_type"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")}));
+        items.push(json!({"event_id":watermark.to_string(),"session_id":row.get::<String,_>("session_id"),"session_revision":row.get::<i64,_>("session_revision"),"event_type":row.get::<String,_>("event_type"),"requested_grant":row.get::<String,_>("requested_grant"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")}));
     }
     Ok(
         json!({"items":items,"next_cursor":cursor::encode(key,p,"mailbox",watermark.to_string(),0,now)?,"poll_after_ms":2000,"polling_until":polling}),

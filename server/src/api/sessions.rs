@@ -91,7 +91,7 @@ pub async fn create(
     if input::string(body, "wire_version")? != "ornova/0.2" {
         return Err(ApiError::new(422, "UNSUPPORTED_PROTOCOL"));
     }
-    input::choice(body, "requested_grant", &["diagnostic_echo"])?;
+    let grant = input::choice(body, "requested_grant", &["diagnostic_echo", "media_session"])?;
     if let Some(value) = retry(db, p, "POST /v0/sessions", key, body, now).await? {
         return Ok(value);
     }
@@ -127,8 +127,8 @@ pub async fn create(
         }
     }
     let id = crypto::id()?;
-    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,state,revision,created_at,expires_at) VALUES (?,?,?,?,'pending',1,?,?)")
-        .bind(&id).bind(&p.account).bind(device).bind(target).bind(now).bind(now+60).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at) VALUES (?,?,?,?,?,'pending',1,?,?)")
+        .bind(&id).bind(&p.account).bind(device).bind(target).bind(grant).bind(now).bind(now+60).execute(&mut *db).await?;
     sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id=?")
         .bind(now + 120)
         .bind(device)
@@ -157,8 +157,12 @@ pub async fn decide(
             &["user_cancelled", "connect_failed", "coordination_complete"],
         )?;
     } else {
-        input::fields(body, &["expected_revision"], &[])?;
+        let optional: &[&str] = if action == "accept" { &["expected_grant"] } else { &[] };
+        input::fields(body, &["expected_revision"], optional)?;
         input::number(body, "expected_revision", 1, 2147483647)?;
+        if body.get("expected_grant").is_some() {
+            input::choice(body, "expected_grant", &["diagnostic_echo", "media_session"])?;
+        }
     }
     let path = format!("POST /v0/sessions/{id}/{action}");
     if let Some(value) = retry(db, p, &path, key, body, now).await? {
@@ -181,6 +185,11 @@ pub async fn decide(
         if action == "reject" {
             store::terminate(db, id, "rejected", None, now).await?;
         } else {
+            // 旧客户端省略确认字段时只能批准诊断，媒体必须显式同意。
+            let expected_grant = body["expected_grant"].as_str().unwrap_or("diagnostic_echo");
+            if row.get::<String, _>("requested_grant") != expected_grant {
+                return Err(ApiError::conflict());
+            }
             let revision = row.get::<i64, _>("revision") + 1;
             sqlx::query("UPDATE sessions SET state='accepted',revision=?,expires_at=?,context_id=?,admission_secret=?,admission_expires_at=? WHERE session_id=?")
                 .bind(revision).bind(now+120).bind(crypto::id()?).bind(crypto::token("")?).bind(now+60).bind(id).execute(&mut *db).await?;

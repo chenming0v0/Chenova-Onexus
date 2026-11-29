@@ -11,12 +11,12 @@ import tempfile
 import time
 
 
-def check(root, binaries):
+def check(root, binaries, scenario="shared"):
     from harness import Harness
     with tempfile.TemporaryDirectory(prefix="onexus-shared-") as temp:
         h = Harness(root, binaries, temp)
         try:
-            environment = dict(os.environ, ONEXUS_BASE_URL=h.origin,
+            environment = dict(os.environ, ONEXUS_BASE_URL=h.origin, ONEXUS_TEST_SCENARIO=scenario,
                                NODE_EXTRA_CA_CERTS=str(h.cert),
                                ONEXUS_TEST_DB=str(h.data / "onexus.sqlite3"),
                                ONEXUS_TEST_PYTHON=sys.executable)
