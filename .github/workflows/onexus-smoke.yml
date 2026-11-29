@@ -80,6 +80,18 @@ jobs:
         run: |
           ONEXUS_SMOKE_FP="$ONEXUS_FP" cargo test -p mofo-session --test signaling_live -- --ignored --nocapture
 
+      - name: 账号注册/登录/设备绑定冒烟
+        working-directory: oreach/engine
+        run: |
+          USER_NAME="smoke_$(date +%s)_${RANDOM}"
+          DEVICE_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
+          cargo run -p mofo-account-probe -- \
+            --server https://127.0.0.1:47991 \
+            --fingerprint "$ONEXUS_FP" \
+            --user "$USER_NAME" \
+            --pass "smoke-password-123" \
+            --device-id "$DEVICE_ID" | tee "$GITHUB_WORKSPACE/smoke/account-smoke.log"
+
       - name: 停止 server
         if: always()
         run: |
@@ -94,6 +106,7 @@ jobs:
           path: |
             smoke/server.log
             smoke/api-smoke.log
+            smoke/account-smoke.log
             smoke/config.toml
             smoke/cert.pem
           if-no-files-found: warn
