@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """云端真实 HTTPS 测试工具；所有临时凭据只留在临时目录或内存。"""
 import base64
+from contextlib import closing
 import hashlib
 import http.client
 import json
@@ -90,7 +91,7 @@ class Harness:
 
     def fixture(self, sql, args=()):
         # 只供隔离测试状态；真实 API 请求继续通过 TLS 进行。
-        with sqlite3.connect(self.data / "onexus.sqlite3", timeout=15) as conn:
+        with closing(sqlite3.connect(self.data / "onexus.sqlite3", timeout=15)) as conn, conn:
             return conn.execute(sql, args).fetchall()
 
     def clear_rates(self):

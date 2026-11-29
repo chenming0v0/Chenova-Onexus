@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ def purge(ids):
     path = Path(os.environ["ONEXUS_TEST_DB"])
     assert path.is_file() and ids
     now = int(time.time())
-    with sqlite3.connect(path, timeout=15) as db:
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         for sid in ids:
             assert len(sid) == 32 and all(c in "0123456789abcdef" for c in sid)
