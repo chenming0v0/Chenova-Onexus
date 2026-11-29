@@ -31,7 +31,7 @@ def static(spec_path):
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
                 and op["operationId"] not in ("change_password", "issue_punch_grant", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
-    assert len(expected) == 23 and operations() == expected, "23 操作与共享 OpenAPI 不一致"
+    assert len(expected) == 27 and operations() == expected, "27 操作与共享 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
     files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
     for path in files:
@@ -53,7 +53,7 @@ def static(spec_path):
     db.close()
     workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
     assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
-    print(json.dumps({"static": "passed", "operations": 23, "sql_statements": queries, "source_files": len(files)}))
+    print(json.dumps({"static": "passed", "operations": 27, "sql_statements": queries, "source_files": len(files)}))
 
 
 def runtime(binaries):
@@ -73,6 +73,7 @@ def runtime(binaries):
     shared_contract.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries, "media_grant")
     shared_contract.check(ROOT, binaries, "media_lease")
+    shared_contract.check(ROOT, binaries, "relay")
     with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
         harness = Harness(ROOT, binaries, temp)
         try:
@@ -87,7 +88,7 @@ def runtime(binaries):
                       "media_grant_lifecycle": True, "media_lease_lifecycle": True, "lease_v3_migration": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
             (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
-            print("真实 HTTPS/23 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")
+            print("27操作 HTTPS/证书/过期/越权/并发重试/UDP STUN及关闭中继HTTP合同验证通过；TURN数据面见Linux独立报告。")
         finally:
             harness.close()
 
@@ -115,6 +116,10 @@ def package(binaries, target):
             shutil.copy2(source, stage / item)
     assert (stage / "webui/index.html").is_file(), "管理页面尚未集成"
     shutil.copy2(dist / "verification.json", stage)
+    shutil.copy2(dist / "webui-verification.json", stage)
+    if "linux" in target:
+        for name in ("relay-verification.json", "setup-verification.json"):
+            shutil.copy2(dist / name, stage)
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     inventory = [{key: package.get(key) for key in ("name", "version", "license", "repository", "source")} for package in metadata["packages"]]
     (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -125,6 +130,16 @@ def package(binaries, target):
             shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars*", ".env*"))
         for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore"):
             shutil.copy2(ROOT / item, source_stage / item)
+        # 独立测试库的官方源码归档按固定摘要下载，只在GitHub云端打包。
+        import urllib.request
+        test_sources = source_stage / "test-dependencies"
+        test_sources.mkdir()
+        for dependency in json.loads((ROOT / "LICENSES/relay-sources.json").read_text()):
+            if dependency["role"] != "cloud-test-only":
+                continue
+            data = urllib.request.urlopen(dependency["source"], timeout=60).read()
+            assert hashlib.sha256(data).hexdigest() == dependency["sha256"], "测试依赖源码摘要不一致"
+            (test_sources / f"{dependency['name']}-{dependency['version']}.tar.gz").write_bytes(data)
         dependency_root = source_stage / "rust-dependencies"
         vendor_config = subprocess.check_output(["cargo", "vendor", "--locked", "--versioned-dirs", str(dependency_root)], cwd=ROOT, text=True)
         # cargo vendor 的绝对位置仅属于 runner，归档配置改为项目内相对位置。
@@ -157,7 +172,10 @@ def package(binaries, target):
             "cargo_lock_sha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(),
             "source_archive": archive.name, "source_archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "linux_baseline": "Ubuntu 24.04 / glibc 2.39" if "linux" in target else None,
-            "protocol_dependency": [p for p in inventory if p["name"] == "ornova"]}
+            "protocol_dependency": [p for p in inventory if p["name"] == "ornova"],
+            "turn_dependencies": [p for p in inventory if p["name"] in ("turn", "stun", "webrtc-util", "dialoguer", "async-trait")],
+            "relay_runtime_verification": "relay-verification.json" if "linux" in target else "Linux cloud artifact; Windows TURN runtime pending",
+            "deployment_runtime_verification": "setup-verification.json" if "linux" in target else "Linux cloud artifact; Windows interactive TUI pending"}
     (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     sums = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(stage).as_posix()) for p in sorted(stage.rglob("*")) if p.is_file()]
     (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8", newline="\n")

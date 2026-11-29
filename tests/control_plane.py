@@ -97,9 +97,13 @@ def check(h):
     h.request("POST", media_path + "/accept", {"expected_revision": 1, "expected_grant": "media_session"}, target["token"], idem=uuid.uuid4().hex)
     renewed = h.request("PUT", media_path + "/lease", {"expected_grant": "media_session", "lease_generation": 1}, restored["token"])
     assert renewed["media_lease"]["initiator_generation"] == 1
+    assert h.request("GET", "/v0/relay/config")["enabled"] is False
+    assert h.request("GET", "/v0/relay/registry")["verification"] == "unverified"
+    h.request("PUT", media_path + "/relay", {"expected_grant":"media_session"}, restored["token"], status=422, code="RELAY_UNAVAILABLE")
+    h.request("DELETE", media_path + "/relay", token=target["token"], status=422, code="RELAY_UNAVAILABLE")
     assert h.request("DELETE", media_path + "/lease", token=target["token"])["state"] == "closed"
     h.request("POST", "/v0/auth/logout", token=b, status=204)
     h.request("GET", "/v0/account", token=b, status=401)
     expected = {op["operationId"] for methods in h.spec["paths"].values() for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")}
-    assert len(expected) == 23 and expected <= h.covered, "23 个操作覆盖不完整"
+    assert len(expected) == 27 and expected <= h.covered, "27 个操作覆盖不完整"
     return a, restored, target

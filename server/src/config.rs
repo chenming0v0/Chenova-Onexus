@@ -17,6 +17,10 @@ pub struct Config {
     pub allowed_origins: Vec<String>,
     #[serde(default)]
     pub stun_endpoints: Vec<StunEndpoint>,
+    #[serde(default)]
+    pub relay: Option<crate::relay::config::RelayConfig>,
+    #[serde(default)]
+    pub relay_registry: Vec<crate::relay::config::RegistryEntry>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +86,19 @@ impl Config {
             })
         {
             return Err("STUN 端点无效".into());
+        }
+        if let Some(relay) = &self.relay {
+            relay.validate()?;
+        }
+        if self.relay_registry.len() > 100 {
+            return Err("注册表最多100项".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for entry in &self.relay_registry {
+            entry.validate()?;
+            if !ids.insert(&entry.id) {
+                return Err("注册表ID重复".into());
+            }
         }
         Ok(())
     }

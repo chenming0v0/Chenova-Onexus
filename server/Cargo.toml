@@ -27,3 +27,7 @@ serde_json.workspace = true
 sha2.workspace = true
 url.workspace = true
 ornova.workspace = true
+turn.workspace = true
+stun.workspace = true
+webrtc-util.workspace = true
+async-trait.workspace = true

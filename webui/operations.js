@@ -92,5 +92,21 @@ export const operations = {
   "revoke_session_lease": {
     "method": "DELETE",
     "path": "/v0/sessions/{session_id}/lease"
+  },
+  "get_relay_config": {
+    "method": "GET",
+    "path": "/v0/relay/config"
+  },
+  "get_relay_registry": {
+    "method": "GET",
+    "path": "/v0/relay/registry"
+  },
+  "get_relay_credentials": {
+    "method": "PUT",
+    "path": "/v0/sessions/{session_id}/relay"
+  },
+  "revoke_relay_credentials": {
+    "method": "DELETE",
+    "path": "/v0/sessions/{session_id}/relay"
   }
 };

@@ -6,6 +6,7 @@ mod input;
 mod mailbox;
 mod media_lease;
 mod meta;
+mod relay;
 mod sessions;
 mod snapshot;
 
@@ -29,6 +30,18 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 pub const OPERATIONS: &[(&str, &str, &str)] = &[
+    ("GET", "/v0/relay/config", "get_relay_config"),
+    ("GET", "/v0/relay/registry", "get_relay_registry"),
+    (
+        "PUT",
+        "/v0/sessions/{session_id}/relay",
+        "get_relay_credentials",
+    ),
+    (
+        "DELETE",
+        "/v0/sessions/{session_id}/relay",
+        "revoke_relay_credentials",
+    ),
     ("GET", "/v0/health", "get_health"),
     ("GET", "/v0/capabilities", "get_capabilities"),
     ("POST", "/v0/auth/register", "register_account"),
@@ -70,10 +83,16 @@ pub struct App {
     pub pool: SqlitePool,
     pub config: Arc<Config>,
     pub requests: Arc<Semaphore>,
+    pub relay: Option<Arc<crate::relay::Runtime>>,
 }
-pub fn router(pool: SqlitePool, config: Config) -> Router {
+pub fn router(
+    pool: SqlitePool,
+    config: Config,
+    relay: Option<Arc<crate::relay::Runtime>>,
+) -> Router {
     Router::new().fallback(handle).with_state(App {
         pool,
+        relay,
         config: Arc::new(config),
         requests: Arc::new(Semaphore::new(64)),
     })
@@ -276,6 +295,8 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
     let public = [
         "get_health",
         "get_capabilities",
+        "get_relay_config",
+        "get_relay_registry",
         "register_account",
         "login",
     ]
@@ -309,6 +330,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
     let result = dispatch(
         &mut tx,
         &app.config,
+        app.relay.as_ref(),
         principal.as_ref(),
         operation,
         &object,
@@ -325,11 +347,15 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
     }
     sqlx::query("RELEASE business").execute(&mut *tx).await?;
     tx.commit().await?;
+    if let Some(relay) = &app.relay {
+        relay.reconcile().await;
+    }
     result.map(|(status, value)| success(status, value))
 }
 async fn dispatch(
     db: &mut SqliteConnection,
     config: &Config,
+    relay_runtime: Option<&Arc<crate::relay::Runtime>>,
     p: Option<&auth::Principal>,
     op: &str,
     id: &str,
@@ -348,6 +374,8 @@ async fn dispatch(
                 json!({"status":"ok","service_version":VERSION,"server_time":now}),
             ));
         }
+        "get_relay_config" => return Ok((200, crate::relay::configuration(config))),
+        "get_relay_registry" => return Ok((200, crate::relay::registry(config))),
         "get_capabilities" => return Ok((200, meta::capabilities(db, config, now).await?)),
         "register_account" => return Ok((201, auth::register(db, config, body, now).await?)),
         "login" => return Ok((200, auth::login(db, body, now).await?)),
@@ -405,8 +433,54 @@ async fn dispatch(
         }
         "renew_session_lease" => media_lease::renew(db, p, id, body, now).await?,
         "revoke_session_lease" => media_lease::revoke(db, p, id, now).await?,
+        "get_relay_credentials" => relay::credentials(db, relay_runtime, p, id, body, now).await?,
+        "revoke_relay_credentials" => relay::revoke(db, relay_runtime, p, id).await?,
         "publish_candidates" => sessions::publish(db, p, id, body, now).await?,
         _ => return Err(ApiError::missing()),
     };
     Ok((200, value))
+}
+
+// 首次部署在本地持有私有配置目录的操作者创建账号；重试只核验原账号，绝不重置密码。
+pub async fn bootstrap_account(
+    config: &Config,
+    username: &str,
+    password: String,
+) -> crate::DeployResult<()> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(format!("{}.lock", config.database))?;
+    lock.try_lock()
+        .map_err(|_| "请先停止正在运行的服务，再设置首次账号")?;
+    let pool = store::open(config).await?;
+    let mut tx = pool.begin().await?;
+    let body = json!({"username":username,"password":password});
+    let name = input::username(&body)?;
+    let password = input::password(&body)?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts")
+        .fetch_one(&mut *tx)
+        .await?;
+    if count == 0 {
+        let mut bootstrap = config.clone();
+        bootstrap.registration_mode = "open".into();
+        auth::register(&mut tx, &bootstrap, &body, crypto::now()).await?;
+    } else {
+        let hash: Option<String> =
+            sqlx::query_scalar("SELECT password_hash FROM accounts WHERE username=? AND active=1")
+                .bind(name)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let valid = match hash {
+            Some(hash) => crypto::check_password(password, hash).await?,
+            None => false,
+        };
+        if !valid {
+            return Err("已有账号，凭据核验失败；未修改账号或密码".into());
+        }
+    }
+    tx.commit().await?;
+    pool.close().await;
+    Ok(())
 }

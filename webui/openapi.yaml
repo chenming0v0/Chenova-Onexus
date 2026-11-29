@@ -5,7 +5,7 @@ info:
   title: Chenova-Onexus HTTP 控制面
   version: 0.1.0-control2.1
   summary: CF 与 Rust 共享的账号、设备与有限会话协调契约。
-  description: 实现 23 个操作（含媒体租约续期与撤销）；云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充 base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应
+  description: 实现 27 个操作（含媒体租约续期、撤销与标准中继配置/凭据/注册表）；云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充 base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应
     no-store。账号与设备 Bearer 分离，并校验归属、参与者及撤销状态。HTTP 只协调身份公钥和候选；真正端到端握手由 Ornova 执行。admission_secret 只承担短时准入，不用于派生数据面加密密钥。
   license:
     name: AGPL-3.0-only
@@ -65,6 +65,8 @@ x-rate-limits:
 - operation_ids:
   - get_health
   - get_capabilities
+  - get_relay_config
+  - get_relay_registry
   key: ip
   limit: 60
   window_seconds: 60
@@ -86,6 +88,8 @@ tags:
   description: 设备身份、公钥、在线租约
 - name: signaling
   description: 有界邮箱与会话协调
+- name: relay
+  description: 标准TURN配置、会话凭据与未校验注册表
 paths:
   /v0/health:
     get:
@@ -1082,6 +1086,145 @@ paths:
           $ref: '#/components/responses/Unavailable'
         default:
           $ref: '#/components/responses/Unexpected'
+  /v0/relay/config:
+    get:
+      operationId: get_relay_config
+      summary: 读取实际中继配置
+      description: 公开读取本实例TURN能力与限额；配置修改由本机部署向导完成，无普通账号管理服务器开关的权限。
+      tags:
+      - relay
+      security: []
+      x-implementation-status: implemented
+      x-release-phase: relay
+      x-implementations:
+      - cf_edge
+      - rust_server
+      responses:
+        '200':
+          $ref: '#/components/responses/RelayConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/relay/registry:
+    get:
+      operationId: get_relay_registry
+      summary: 读取未校验中继注册表
+      description: 公开分发运营者提供的静态条目，始终标记未校验。KV不可用或结构错误503，不返回伪造成功。注册表不会启用公益中继或提升信任。
+      tags:
+      - relay
+      security: []
+      x-implementation-status: implemented
+      x-release-phase: relay
+      x-implementations:
+      - cf_edge
+      - rust_server
+      responses:
+        '200':
+          $ref: '#/components/responses/RelayRegistryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/sessions/{session_id}/relay:
+    put:
+      operationId: get_relay_credentials
+      summary: 获取本端媒体会话TURN凭据
+      description: 仅明确批准且有69媒体租约的media_session参与设备可调用。账号403、非参与者404、pending/诊断/关闭/旧媒体无租约409、过期410。两端有效设备凭据必须存在。CF及未启用自建实例422 RELAY_UNAVAILABLE。同会话同设备返回同一随机TURN用户名/密码，更新新分配准入期限为min(now+60,session.expires_at)，不延长任何媒体租约、admission或候选窗口。正常长期运行依赖双方PUT session lease；新分配准入过期后，已建立分配仍可标准Refresh，但数据仅允许当前共同期限内使用。HTTP撤销、设备撤销、关闭、任一端期限结束会关闭实际分配；每包授权检查，正常250ms核对DB，存储失联最多2秒后停止转发。重启不保留TURN凭据/分配，端侧按原合同重新申请会话及授权。最多每设备2、账号20、实例128份凭据与实际分配。标准Allocate/Permission/ChannelBind/Refresh由客户端库执行；TURN不增加端到端媒体权限或替代QUIC/TLS与上游媒体安全。
+      tags:
+      - relay
+      security:
+      - device_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: relay
+      x-implementations:
+      - cf_edge
+      - rust_server
+      responses:
+        '200':
+          $ref: '#/components/responses/RelayCredentialsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelayCredentialRequest'
+    delete:
+      operationId: revoke_relay_credentials
+      summary: 撤销本端中继凭据及实际分配
+      description: 参与设备撤销自己的该会话中继凭据与所有对应分配；重复返回revoked=true。不撤销对端中继或媒体会话本身，停止媒体须按69 DELETE lease或close。再次PUT仅在原媒体会话仍有效时可签发新凭据；旧凭据不恢复。CF或未启用实例422。
+      tags:
+      - relay
+      security:
+      - device_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: relay
+      x-implementations:
+      - cf_edge
+      - rust_server
+      responses:
+        '200':
+          $ref: '#/components/responses/RelayRevocationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
 components:
   securitySchemes:
     account_bearer:
@@ -1823,6 +1966,97 @@ components:
                 created_at: 1795910400
                 expires_at: 1795910460
                 close_reason: coordination_complete
+    RelayConfigurationResponse:
+      description: 成功返回RelayConfiguration。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RelayConfiguration'
+          examples:
+            example:
+              summary: 格式示例
+              value:
+                enabled: false
+                protocol: turn
+                transport: udp
+                realm: onexus
+                urls: []
+                credential_ttl_seconds: 60
+                allocation_lifetime_seconds: 600
+                authorization_check_seconds: 2
+                max_allocations_per_device: 2
+                max_allocations_per_account: 20
+                max_allocations: 128
+                bytes_per_second_per_device: 4000000
+                packets_per_second_per_device: 8000
+                account_rate_multiplier: 4
+                peer_policy: public_ipv4_only
+    RelayRegistryResponse:
+      description: 成功返回RelayRegistry。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RelayRegistry'
+          examples:
+            example:
+              summary: 格式示例
+              value:
+                verification: unverified
+                notice: 未校验：条目不构成可信身份或可用性背书，请独立核对HTTPS证书与运营者。
+                items: []
+    RelayCredentialsResponse:
+      description: 成功返回RelayCredentials。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RelayCredentials'
+          examples:
+            example:
+              summary: 格式示例
+              value:
+                session_id: 1123456789abcdef0123456789abcdef
+                device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+                requested_grant: media_session
+                urls:
+                - turn:8.8.8.8:3478?transport=udp
+                username: 2123456789abcdef0123456789abcdef
+                password: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+                realm: onexus
+                credential_expires_at: 1795910460
+                session_expires_at: 1795910520
+                refresh_after_seconds: 30
+                allocation_lifetime_seconds: 600
+    RelayRevocationResponse:
+      description: 成功返回RelayRevocation。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RelayRevocation'
+          examples:
+            example:
+              summary: 格式示例
+              value:
+                revoked: true
   schemas:
     ObjectId:
       type: string
@@ -3257,6 +3491,240 @@ components:
           minimum: 0
           maximum: 2147483647
       description: 仅新批准且仍有效的media_session返回。角色由Session.initiator/target固定绑定，期限由服务端决定；expires_at=min(initiator_expires_at,target_expires_at,max_expires_at)。每端初始代数0。任何终态省略此字段。旧数据库已批准媒体不自动加入续租，须重建。
+    TurnUrl:
+      type: string
+      minLength: 16
+      maxLength: 100
+      pattern: ^turn:(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}\?transport=udp$
+      description: 部署运营者配置的公网IPv4标准TURN URI；当前实现仅UDP/IPv4，不支持TURN/TCP、TLS或端口预留。连接前独立核对所属HTTPS实例，注册表不提供信任。
+    RelayConfiguration:
+      type: object
+      additionalProperties: false
+      required:
+      - protocol
+      - transport
+      - realm
+      - credential_ttl_seconds
+      - allocation_lifetime_seconds
+      - authorization_check_seconds
+      - max_allocations_per_device
+      - max_allocations_per_account
+      - max_allocations
+      - account_rate_multiplier
+      - peer_policy
+      - enabled
+      - urls
+      - bytes_per_second_per_device
+      - packets_per_second_per_device
+      properties:
+        protocol:
+          type: string
+          const: turn
+        transport:
+          type: string
+          const: udp
+        realm:
+          type: string
+          const: onexus
+        credential_ttl_seconds:
+          type: integer
+          const: 60
+        allocation_lifetime_seconds:
+          type: integer
+          const: 600
+        authorization_check_seconds:
+          type: integer
+          const: 2
+        max_allocations_per_device:
+          type: integer
+          const: 2
+        max_allocations_per_account:
+          type: integer
+          const: 20
+        max_allocations:
+          type: integer
+          const: 128
+        account_rate_multiplier:
+          type: integer
+          const: 4
+        peer_policy:
+          type: string
+          const: public_ipv4_only
+        enabled:
+          type: boolean
+        urls:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/TurnUrl'
+        bytes_per_second_per_device:
+          type: integer
+          minimum: 65536
+          maximum: 50000000
+        packets_per_second_per_device:
+          type: integer
+          minimum: 100
+          maximum: 50000
+      examples:
+      - enabled: false
+        protocol: turn
+        transport: udp
+        realm: onexus
+        urls: []
+        credential_ttl_seconds: 60
+        allocation_lifetime_seconds: 600
+        authorization_check_seconds: 2
+        max_allocations_per_device: 2
+        max_allocations_per_account: 20
+        max_allocations: 128
+        bytes_per_second_per_device: 4000000
+        packets_per_second_per_device: 8000
+        account_rate_multiplier: 4
+        peer_policy: public_ipv4_only
+      description: 自建实例已成功绑定的标准TURN配置。分配默认600秒，可按标准Refresh续期，但所有数据包仍受媒体会话当前共同期限和撤销约束；凭据60秒内可建立新分配，已建立分配不因该准入窗口结束而断开。UDP负载最大1400字节，每设备双向合计令牌桶（突发容量为1秒速率），账号总速率为设备4倍；超额及私网/回环/链路本地/组播/保留目标直接丢弃。CF固定enabled=false。 旧Limits.relay_allocation_ttl_seconds固定60为预留合同值；标准TURN分配使用此处allocation_lifetime_seconds及协议响应。
+    RelayRegistryEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - label
+      - https_origin
+      - turn_urls
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[a-z0-9-]+$
+        label:
+          type: string
+          minLength: 1
+          maxLength: 80
+        https_origin:
+          type: string
+          minLength: 9
+          maxLength: 512
+          format: uri
+          pattern: ^https://[^/?#@]+$
+        turn_urls:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/TurnUrl'
+      examples:
+      - id: my-relay
+        label: 我的中继
+        https_origin: https://relay.example.com
+        turn_urls:
+        - turn:8.8.8.8:3478?transport=udp
+    RelayRegistry:
+      type: object
+      additionalProperties: false
+      required:
+      - verification
+      - notice
+      - items
+      properties:
+        verification:
+          type: string
+          const: unverified
+        notice:
+          type: string
+          minLength: 1
+          maxLength: 256
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RelayRegistryEntry'
+      examples:
+      - verification: unverified
+        notice: 未校验：条目不构成可信身份或可用性背书，请独立核对HTTPS证书与运营者。
+        items: []
+      description: 运营者静态配置的公开声明；CF读取PUBLIC_CONFIG KV的relay_registry键。所有条目明确未校验，域名、TURN地址、账号、设备身份、可用性和运营者均未被本服务认证。消费方需用户选择并独立验证HTTPS证书/指纹，在所选自建实例独立登录和审批；不能把CF账号token发给条目地址，不能跨profile授予媒体权限。
+    RelayCredentialRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - expected_grant
+      properties:
+        expected_grant:
+          type: string
+          const: media_session
+      examples:
+      - expected_grant: media_session
+    RelayCredentials:
+      type: object
+      additionalProperties: false
+      required:
+      - session_id
+      - device_id
+      - requested_grant
+      - urls
+      - username
+      - password
+      - realm
+      - credential_expires_at
+      - session_expires_at
+      - refresh_after_seconds
+      - allocation_lifetime_seconds
+      properties:
+        session_id:
+          $ref: '#/components/schemas/ObjectId'
+        device_id:
+          $ref: '#/components/schemas/DeviceId'
+        requested_grant:
+          type: string
+          const: media_session
+        urls:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/TurnUrl'
+        username:
+          $ref: '#/components/schemas/ObjectId'
+        password:
+          $ref: '#/components/schemas/Nonce'
+          description: 随机独立TURN密码，禁止日志/持久化到浏览器；不是账号密码或admission_secret。
+        realm:
+          type: string
+          const: onexus
+        credential_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        session_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        refresh_after_seconds:
+          type: integer
+          const: 30
+        allocation_lifetime_seconds:
+          type: integer
+          const: 600
+      examples:
+      - session_id: 1123456789abcdef0123456789abcdef
+        device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+        requested_grant: media_session
+        urls:
+        - turn:8.8.8.8:3478?transport=udp
+        username: 2123456789abcdef0123456789abcdef
+        password: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+        realm: onexus
+        credential_expires_at: 1795910460
+        session_expires_at: 1795910520
+        refresh_after_seconds: 30
+        allocation_lifetime_seconds: 600
+    RelayRevocation:
+      type: object
+      additionalProperties: false
+      required:
+      - revoked
+      properties:
+        revoked:
+          type: boolean
+          const: true
+      examples:
+      - revoked: true
   headers:
     NoStore:
       description: 所有 API 响应使用 no-store，禁止共享缓存。
@@ -3269,3 +3737,15 @@ components:
       schema:
         $ref: '#/components/schemas/ObjectId'
       required: true
+x-turn-policy:
+  implementation: webrtc-rs turn 0.17.3
+  protocol: RFC 8656 / RFC 8489
+  credential_mechanism: standard_long_term
+  transports:
+  - udp
+  address_families:
+  - ipv4
+  max_payload_bytes: 1400
+  even_port_reservation: false
+  credentials_are_media_authorization: false
+  client_integration: Oreach媒体端接入独立验收

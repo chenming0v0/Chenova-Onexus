@@ -95,16 +95,16 @@ def check(h, account, source, target):
     h.start()
     assert hashlib.sha256(ssl.PEM_cert_to_DER_cert(h.cert.read_text())).hexdigest() == fingerprint
     h.request("GET", "/v0/account", token=account)
-    h.command(h.setup, "init", "--data-dir", h.data, "--url", h.origin, success=False)
+    h.command(h.setup, "init", "--no-relay", "--data-dir", h.data, "--url", h.origin, success=False)
     assert hashlib.sha256(ssl.PEM_cert_to_DER_cert(h.cert.read_text())).hexdigest() == fingerprint
     if os.name != "nt":
         assert (h.data.stat().st_mode & 0o077) == 0
         assert ((h.data / "tls-key.pem").stat().st_mode & 0o077) == 0
-    h.command(h.setup, "init", "--data-dir", h.temp / "wrong-name", "--url", "https://wrong-name.example:8443",
+    h.command(h.setup, "init", "--no-relay", "--data-dir", h.temp / "wrong-name", "--url", "https://wrong-name.example:8443",
               "--tls-cert", h.cert, "--tls-key", h.data / "tls-key.pem", success=False)
     # 使用部署 CLI 导入已有证书，输出只含 URL/指纹与文件位置。
     imported = h.temp / "imported"
-    result = h.command(h.setup, "init", "--data-dir", imported, "--url", h.origin,
+    result = h.command(h.setup, "init", "--no-relay", "--data-dir", imported, "--url", h.origin,
                        "--tls-cert", h.cert, "--tls-key", h.data / "tls-key.pem")
     assert (imported / "tls-cert.pem").read_bytes() == h.cert.read_bytes()
     invitation = (imported / "registration-invite.txt").read_text().strip()

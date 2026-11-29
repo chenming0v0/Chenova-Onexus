@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { relayScenario } from "./relay-scenario.mjs";
 import { sharedScenario } from "./shared-scenario.mjs";
 import { mediaLeaseScenario } from "./media-lease-scenario.mjs";
 import { mediaGrantScenario } from "./media-grant-scenario.mjs";
@@ -27,7 +28,10 @@ const purgeSessions=process.env.ONEXUS_TEST_DB?async(ids)=>{
   assert.equal(process.env.CI,"true");
   execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/shared_contract.py",import.meta.url)),"--purge",JSON.stringify(ids)],{stdio:"pipe"});
 }:undefined;
-if(process.env.ONEXUS_TEST_SCENARIO==="media_lease") {
+if(process.env.ONEXUS_TEST_SCENARIO==="relay") {
+  await relayScenario(call);
+  console.log("共享中继HTTP合同通过。");
+} else if(process.env.ONEXUS_TEST_SCENARIO==="media_lease") {
   assert.ok(process.env.ONEXUS_TEST_DB);assert.equal(process.env.GITHUB_ACTIONS,"true");
   await mediaLeaseScenario(call,async(action,id)=>{
     execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/media_lease_fixture.py",import.meta.url)),action,...(id?[id]:[])],{stdio:"pipe"});

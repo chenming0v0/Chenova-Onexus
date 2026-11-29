@@ -5,6 +5,7 @@ import { createSession,listSessions,getSession,decision,closeSession } from "./s
 import { renewSessionLease,revokeSessionLease } from "./media-lease";
 import { publishCandidates } from "./candidates";
 import { mailbox } from "./mailbox";
+import { relayConfig,relayRegistry,relayCredentials,revokeRelayCredentials } from "./relay";
 import { health,capabilities } from "./meta";
 import { fail } from "./errors";
 import { validate } from "./validation";
@@ -12,6 +13,10 @@ import { ip,rate } from "./rate";
 import type { Context,Principal } from "./types";
 interface Route {method:string;path:string;operationId:string;roles:Principal["kind"][];handler:(c:Context,id:string)=>Promise<Response>}
 export const routes:Route[]=[
+  {method:"GET",path:"/v0/relay/config",operationId:"get_relay_config",roles:[],handler:relayConfig},
+  {method:"GET",path:"/v0/relay/registry",operationId:"get_relay_registry",roles:[],handler:relayRegistry},
+  {method:"PUT",path:"/v0/sessions/{session_id}/relay",operationId:"get_relay_credentials",roles:["device"],handler:relayCredentials},
+  {method:"DELETE",path:"/v0/sessions/{session_id}/relay",operationId:"revoke_relay_credentials",roles:["device"],handler:revokeRelayCredentials},
   {method:"GET",path:"/v0/health",operationId:"get_health",roles:[],handler:health},
   {method:"GET",path:"/v0/capabilities",operationId:"get_capabilities",roles:[],handler:capabilities},
   {method:"POST",path:"/v0/auth/register",operationId:"register_account",roles:[],handler:register},

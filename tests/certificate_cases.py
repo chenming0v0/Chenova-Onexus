@@ -34,8 +34,8 @@ def check(h):
                 .sign(ca_key, hashes.SHA256()))
         certfile = h.temp / ("expired-chain.pem" if expired else "valid-chain.pem")
         certfile.write_bytes(leaf.public_bytes(serialization.Encoding.PEM) + ca.public_bytes(serialization.Encoding.PEM))
-        h.command(h.setup, "init", "--data-dir", h.temp / ("ca-expired" if expired else "ca-valid"),
+        h.command(h.setup, "init", "--no-relay", "--data-dir", h.temp / ("ca-expired" if expired else "ca-valid"),
                   "--url", h.origin, "--tls-cert", certfile, "--tls-key", keyfile, success=not expired)
         if not expired:
-            h.command(h.setup, "init", "--data-dir", h.temp / "wrong-key", "--url", h.origin,
+            h.command(h.setup, "init", "--no-relay", "--data-dir", h.temp / "wrong-key", "--url", h.origin,
                       "--tls-cert", certfile, "--tls-key", h.data / "tls-key.pem", success=False)

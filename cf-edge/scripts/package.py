@@ -27,12 +27,13 @@ def package():
         shutil.copy2(CF / name, stage / name)
     shutil.copy2(ROOT / "openapi.yaml", stage / "openapi.yaml")
     shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
+    shutil.copytree(ROOT / "LICENSES", stage / "LICENSES")
     config = json.loads((stage / "wrangler.jsonc").read_text(encoding="utf-8"))
     config["main"] = "worker/index.js"
     config["no_bundle"] = True
     (stage / "wrangler.jsonc").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     sources = [ROOT / name for name in ("openapi.yaml", "LICENSE", "scripts/verify_openapi.py", "scripts/archive_integrity.py", ".github/workflows/cf-control2.yml")]
-    for directory in (CF / "src", CF / "test", CF / "scripts", CF / "migrations", ROOT / "webui"):
+    for directory in (CF / "src", CF / "test", CF / "scripts", CF / "migrations", ROOT / "webui", ROOT / "LICENSES"):
         sources += [p for p in directory.rglob("*") if p.is_file() and not any(part in {"__pycache__", "generated", ".gitkeep"} for part in p.parts)]
     sources += [CF / name for name in ("package.json", "package-lock.json", "tsconfig.json", "vitest.config.ts", "wrangler.jsonc", "redocly.yaml", "DEPLOYMENT.md", "NOTICE")]
     # smoke 的 CI 适配入口也随源码保存，测试重建不缺文件。

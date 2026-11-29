@@ -89,7 +89,9 @@
     {
       "operation_ids": [
         "get_health",
-        "get_capabilities"
+        "get_capabilities",
+        "get_relay_config",
+        "get_relay_registry"
       ],
       "key": "ip",
       "limit": 60,
@@ -121,6 +123,9 @@
     },
     {
       "name": "signaling"
+    },
+    {
+      "name": "relay"
     }
   ],
   "paths": {
@@ -1450,6 +1455,208 @@
           }
         }
       }
+    },
+    "/v0/relay/config": {
+      "get": {
+        "operationId": "get_relay_config",
+        "tags": [
+          "relay"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "relay",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RelayConfigurationResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/relay/registry": {
+      "get": {
+        "operationId": "get_relay_registry",
+        "tags": [
+          "relay"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "relay",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RelayRegistryResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/sessions/{session_id}/relay": {
+      "put": {
+        "operationId": "get_relay_credentials",
+        "tags": [
+          "relay"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "relay",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RelayCredentialsResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelayCredentialRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revoke_relay_credentials",
+        "tags": [
+          "relay"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "relay",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RelayRevocationResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2014,6 +2221,74 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
+      "RelayConfigurationResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RelayConfiguration"
+            }
+          }
+        }
+      },
+      "RelayRegistryResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RelayRegistry"
+            }
+          }
+        }
+      },
+      "RelayCredentialsResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RelayCredentials"
+            }
+          }
+        }
+      },
+      "RelayRevocationResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RelayRevocation"
             }
           }
         }
@@ -3326,6 +3601,251 @@
             "maximum": 2147483647
           }
         }
+      },
+      "TurnUrl": {
+        "type": "string",
+        "minLength": 16,
+        "maxLength": 100,
+        "pattern": "^turn:(?:[0-9]{1,3}\\.){3}[0-9]{1,3}:[0-9]{1,5}\\?transport=udp$"
+      },
+      "RelayConfiguration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "transport",
+          "realm",
+          "credential_ttl_seconds",
+          "allocation_lifetime_seconds",
+          "authorization_check_seconds",
+          "max_allocations_per_device",
+          "max_allocations_per_account",
+          "max_allocations",
+          "account_rate_multiplier",
+          "peer_policy",
+          "enabled",
+          "urls",
+          "bytes_per_second_per_device",
+          "packets_per_second_per_device"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "turn"
+          },
+          "transport": {
+            "type": "string",
+            "const": "udp"
+          },
+          "realm": {
+            "type": "string",
+            "const": "onexus"
+          },
+          "credential_ttl_seconds": {
+            "type": "integer",
+            "const": 60
+          },
+          "allocation_lifetime_seconds": {
+            "type": "integer",
+            "const": 600
+          },
+          "authorization_check_seconds": {
+            "type": "integer",
+            "const": 2
+          },
+          "max_allocations_per_device": {
+            "type": "integer",
+            "const": 2
+          },
+          "max_allocations_per_account": {
+            "type": "integer",
+            "const": 20
+          },
+          "max_allocations": {
+            "type": "integer",
+            "const": 128
+          },
+          "account_rate_multiplier": {
+            "type": "integer",
+            "const": 4
+          },
+          "peer_policy": {
+            "type": "string",
+            "const": "public_ipv4_only"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "urls": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/TurnUrl"
+            }
+          },
+          "bytes_per_second_per_device": {
+            "type": "integer",
+            "minimum": 65536,
+            "maximum": 50000000
+          },
+          "packets_per_second_per_device": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 50000
+          }
+        }
+      },
+      "RelayRegistryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "https_origin",
+          "turn_urls"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "https_origin": {
+            "type": "string",
+            "minLength": 9,
+            "maxLength": 512,
+            "format": "uri",
+            "pattern": "^https://[^/?#@]+$"
+          },
+          "turn_urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/TurnUrl"
+            }
+          }
+        }
+      },
+      "RelayRegistry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "verification",
+          "notice",
+          "items"
+        ],
+        "properties": {
+          "verification": {
+            "type": "string",
+            "const": "unverified"
+          },
+          "notice": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/RelayRegistryEntry"
+            }
+          }
+        }
+      },
+      "RelayCredentialRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_grant"
+        ],
+        "properties": {
+          "expected_grant": {
+            "type": "string",
+            "const": "media_session"
+          }
+        }
+      },
+      "RelayCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "device_id",
+          "requested_grant",
+          "urls",
+          "username",
+          "password",
+          "realm",
+          "credential_expires_at",
+          "session_expires_at",
+          "refresh_after_seconds",
+          "allocation_lifetime_seconds"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "requested_grant": {
+            "type": "string",
+            "const": "media_session"
+          },
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/TurnUrl"
+            }
+          },
+          "username": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Nonce"
+          },
+          "realm": {
+            "type": "string",
+            "const": "onexus"
+          },
+          "credential_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "session_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "refresh_after_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "allocation_lifetime_seconds": {
+            "type": "integer",
+            "const": 600
+          }
+        }
+      },
+      "RelayRevocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "const": true
+          }
+        }
       }
     },
     "headers": {
@@ -3343,5 +3863,20 @@
         "required": true
       }
     }
+  },
+  "x-turn-policy": {
+    "implementation": "webrtc-rs turn 0.17.3",
+    "protocol": "RFC 8656 / RFC 8489",
+    "credential_mechanism": "standard_long_term",
+    "transports": [
+      "udp"
+    ],
+    "address_families": [
+      "ipv4"
+    ],
+    "max_payload_bytes": 1400,
+    "even_port_reservation": false,
+    "credentials_are_media_authorization": false,
+    "client_integration": "Oreach媒体端接入独立验收"
   }
 }

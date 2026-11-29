@@ -99,6 +99,23 @@ jobs:
         env:
           CI: 'true'
         run: python scripts/verify_server.py --runtime --binaries target/release
+      - name: Verify WebUI identity and profile isolation
+        run: node tests/webui_state.mjs
+      - name: Verify interactive deployment on cloud terminal
+        if: runner.os == 'Linux'
+        run: python -B tests/setup_runtime.py target/release
+      - name: Verify independent standard TURN client on isolated cloud network
+        if: runner.os == 'Linux'
+        env:
+          CI: 'true'
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,CI unshare --net bash -c '
+            set -euo pipefail
+            ip link set lo up
+            ip address add 11.76.0.1/32 dev lo
+            ONEXUS_ISOLATED_NET=1 "$1" -B tests/relay_runtime.py target/release
+          ' bash "$(command -v python)"
       - name: Package executables and corresponding source
         env:
           CI: 'true'

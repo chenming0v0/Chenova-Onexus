@@ -51,7 +51,7 @@ class Harness:
         self.password = "ci-password-" + uuid.uuid4().hex
         self.command(self.setup, "--help")
         self.command(self.server, "--version")
-        self.command(self.setup, "init", "--data-dir", self.data, "--url", self.origin,
+        self.command(self.setup, "init", "--no-relay", "--data-dir", self.data, "--url", self.origin,
                      "--bind", f"127.0.0.1:{self.port}", "--registration", "open")
         self.config = self.data / "config.json"
         self.cert = self.data / "tls-cert.pem"

@@ -82,6 +82,20 @@ def verify_media_lease(spec):
     assert path["put"]["requestBody"]["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/SessionLeaseRequest"
 
 
+def verify_relay(spec):
+    schemas = spec["components"]["schemas"]
+    assert schemas["Limits"]["properties"]["relay_allocation_ttl_seconds"]["const"] == 60
+    assert schemas["RelayConfiguration"]["properties"]["allocation_lifetime_seconds"]["const"] == 600
+    assert schemas["RelayRegistry"]["properties"]["verification"]["const"] == "unverified"
+    assert schemas["RelayCredentialRequest"]["properties"]["expected_grant"]["const"] == "media_session"
+    assert schemas["RelayCredentials"]["properties"]["requested_grant"]["const"] == "media_session"
+    assert schemas["RelayCredentials"]["properties"]["password"]["$ref"] == "#/components/schemas/Nonce"
+    for method in ("put", "delete"):
+        operation = spec["paths"]["/v0/sessions/{session_id}/relay"][method]
+        assert operation["security"] == [{"device_bearer": []}]
+        assert "422" in operation["responses"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
@@ -90,6 +104,7 @@ def main():
     assert spec["openapi"] == "3.1.0"
     verify_grants(spec)
     verify_media_lease(spec)
+    verify_relay(spec)
     operations = {}
     for path, methods in spec["paths"].items():
         assert path.startswith("/v0/")
@@ -99,7 +114,7 @@ def main():
             assert op["operationId"] not in operations
             assert "security" in op and "responses" in op
             operations[op["operationId"]] = {"method": method.upper(), "path": path}
-    assert len(operations) == 23
+    assert len(operations) == 27
     for value in walk(spec):
         if not isinstance(value, dict):
             continue
@@ -127,7 +142,7 @@ def main():
         assert b"\r" not in path.read_bytes(), f"行尾必须为 LF: {path}"
     js = (ROOT / "webui/app.js").read_text(encoding="utf-8")
     assert not any(x in js for x in ("innerHTML", "localStorage", "sessionStorage"))
-    print("OpenAPI 静态检查通过：18 路径 / 23 操作，引用、路由、派生文件和 Web UI 同步。")
+    print("OpenAPI 静态检查通过：21 路径 / 27 操作，引用、路由、派生文件和 Web UI 同步。")
 
 if __name__ == "__main__":
     main()

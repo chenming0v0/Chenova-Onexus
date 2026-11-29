@@ -12,7 +12,7 @@ pub async fn capabilities(
         .await?;
     Ok(
         json!({"api_version":"v0","contract_version":VERSION,"server_instance_id":instance,"implementation":"rust_server","deployment_mode":"self_hosted","registration_mode":config.registration_mode,"server_time":now,
-        "features":{"accounts":true,"devices":true,"signaling_mailbox":true,"punch":false,"relay":false,"admin":false,"e2ee_handshake":false,"media":false},
+        "features":{"accounts":true,"devices":true,"signaling_mailbox":true,"punch":false,"relay":config.relay.as_ref().is_some_and(|r|r.enabled),"admin":false,"e2ee_handshake":false,"media":false},
         "wire_versions":["ornova/0.2"],"stun_endpoints":config.stun_endpoints,
         "limits":{"max_request_body_bytes":16384,"max_page_size":50,"max_devices_per_account":10,"max_candidates_per_device":8,"max_pending_sessions_per_device":10,"max_mailbox_events_per_device":128,
         "account_token_ttl_seconds":86400,"device_token_ttl_seconds":2592000,"challenge_ttl_seconds":60,"lease_ttl_seconds":90,"heartbeat_after_seconds":30,

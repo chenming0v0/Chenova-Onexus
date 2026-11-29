@@ -191,7 +191,7 @@ pub async fn limits(
             let name = input::username(body)?;
             store::rate(db, &format!("login:{ip}:{name}"), 10, 60, now).await?;
         }
-        "get_health" | "get_capabilities" => {
+        "get_health" | "get_capabilities" | "get_relay_config" | "get_relay_registry" => {
             store::rate(db, &format!("meta:{ip}"), 60, 60, now).await?
         }
         "create_device_challenge" | "register_device" => {
