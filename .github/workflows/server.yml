@@ -72,7 +72,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist
           cp artifacts/onexus-server-windows/target/release/onexus-server.exe "dist/Chenova-Onexus-server-${version}.exe"
-          cp artifacts/onexus-tui-windows/target/release/onexus-tui.exe "dist/Chenova-Onexus-tui-${version}.exe"
+          cp artifacts/onexus-tui-windows/onexus-tui.exe "dist/Chenova-Onexus-tui-${version}.exe"
           cd dist
           sha256sum -- *.exe > SHA256SUMS
           cat SHA256SUMS
