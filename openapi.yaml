@@ -1982,6 +1982,8 @@ components:
               summary: 格式示例
               value:
                 enabled: false
+                max_peer_udp_payload: 1452
+                dont_fragment: false
                 protocol: turn
                 transport: udp
                 realm: onexus
