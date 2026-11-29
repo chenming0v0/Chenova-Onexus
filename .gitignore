@@ -5,3 +5,12 @@ target/
 .idea/
 Thumbs.db
 .DS_Store
+
+# 本地运行状态与云端产物
+onexus-data/
+dist/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+__pycache__/
+*.sqlite3.lock

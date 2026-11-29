@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Rust control2
+on:
+  push:
+    branches: [dev2, main2]
+  pull_request:
+    branches: [main2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate branch policy
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          if [[ "$EVENT" == "pull_request" ]]; then
+            [[ "$HEAD" == "dev2" && "$HEAD_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == "dev2" || "$REF" == "main2" ]]
+          fi
+  lockfile:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Resolve initial lockfile or verify committed lockfile
+        shell: bash
+        run: |
+          if [[ -f Cargo.lock ]]; then
+            cargo +1.100.1 metadata --locked --format-version 1 > /dev/null
+          else
+            cargo +1.100.1 generate-lockfile
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onexus-Cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+  build:
+    needs: lockfile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: onexus-Cargo-lock
+          path: .
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install toolchain and verification dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          python -m pip install -r tests/requirements.txt
+      - name: Check source and contract
+        run: |
+          cargo +1.100.1 fmt --all -- --check
+          python scripts/verify_server.py --static
+      - name: Test and build
+        run: |
+          cargo +1.100.1 test --locked --workspace
+          cargo +1.100.1 clippy --locked --workspace --all-targets
+          cargo +1.100.1 build --locked --release --workspace
+      - name: Verify real HTTPS and UDP behavior
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --runtime --binaries target/release
+      - name: Package executables and corresponding source
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{Page, auth::Principal, cursor, devices, input};
+use crate::error::{ApiError, ApiResult};
+use serde_json::{Value, json};
+use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
+
+pub async fn visible(db: &mut SqliteConnection, p: &Principal, id: &str) -> ApiResult<SqliteRow> {
+    let device = p.device_only()?;
+    input::identifier(id, 32)?;
+    sqlx::query(
+        "SELECT * FROM sessions WHERE session_id=? AND account_id=? AND (initiator=? OR target=?)",
+    )
+    .bind(id)
+    .bind(&p.account)
+    .bind(device)
+    .bind(device)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(ApiError::missing)
+}
+pub fn live(row: &SqliteRow, now: i64) -> ApiResult<()> {
+    if row.get::<String, _>("state") == "expired" || row.get::<i64, _>("expires_at") <= now {
+        return Err(ApiError::new(410, "SESSION_EXPIRED"));
+    }
+    Ok(())
+}
+pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> ApiResult<Value> {
+    let id: String = row.get("session_id");
+    let state: String = row.get("state");
+    let mut value = json!({"session_id":id,"wire_version":"ornova/0.1","requested_grant":"diagnostic_echo","state":state,"revision":row.get::<i64,_>("revision"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")});
+    for role in ["initiator", "target"] {
+        let device: String = row.get(role);
+        let public: String = sqlx::query_scalar("SELECT public_key FROM devices WHERE device_id=?")
+            .bind(&device)
+            .fetch_one(&mut *db)
+            .await?;
+        value[role] = json!({"device_id":device,"identity_key":devices::identity(&public)?});
+    }
+    if let Some(reason) = row.get::<Option<String>, _>("close_reason") {
+        value["close_reason"] = json!(reason);
+    }
+    if state == "accepted" && row.get::<i64, _>("expires_at") > now {
+        if row
+            .get::<Option<i64>, _>("admission_expires_at")
+            .is_some_and(|t| t > now)
+        {
+            value["admission"] = json!({"context_id":row.get::<String,_>("context_id"),"admission_secret":row.get::<String,_>("admission_secret"),"expires_at":row.get::<i64,_>("admission_expires_at")});
+        }
+        let sets=sqlx::query("SELECT device_id,generation,candidates_json FROM candidates WHERE session_id=? ORDER BY device_id").bind(&id).fetch_all(db).await?;
+        let mut values = Vec::new();
+        for set in sets {
+            let candidates: Vec<Value> =
+                serde_json::from_str(&set.get::<String, _>("candidates_json"))
+                    .map_err(|_| ApiError::new(503, "STORE_UNAVAILABLE"))?;
+            let candidates: Vec<Value> = candidates
+                .into_iter()
+                .filter(|c| c["expires_at"].as_i64().is_some_and(|t| t > now))
+                .collect();
+            values.push(json!({"device_id":set.get::<String,_>("device_id"),"candidate_generation":set.get::<i64,_>("generation"),"candidates":candidates}));
+        }
+        value["candidate_sets"] = json!(values);
+    }
+    Ok(value)
+}
+pub async fn list(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    page: &Page,
+    key: &[u8],
+    now: i64,
+) -> ApiResult<Value> {
+    let device = p.device_only()?;
+    let c = cursor::decode(key, p, "sessions", page.cursor.as_deref(), now)?;
+    let (time, id) = c
+        .map(|c| (c.time, c.position))
+        .unwrap_or((0, String::new()));
+    let rows=sqlx::query("SELECT * FROM sessions WHERE account_id=? AND (initiator=? OR target=?) AND (created_at>? OR (created_at=? AND session_id>?)) ORDER BY created_at,session_id LIMIT ?")
+        .bind(&p.account).bind(device).bind(device).bind(time).bind(time).bind(id).bind(page.limit+1).fetch_all(&mut *db).await?;
+    let mut items = Vec::new();
+    for row in rows.iter().take(page.limit as usize) {
+        items.push(snapshot(db, row, now).await?);
+    }
+    let mut value = json!({"items":items});
+    if rows.len() > page.limit as usize {
+        let row = &rows[page.limit as usize - 1];
+        value["next_cursor"] = json!(cursor::encode(
+            key,
+            p,
+            "sessions",
+            row.get("session_id"),
+            row.get("created_at"),
+            now
+        )?);
+    }
+    Ok(value)
+}

@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""共用公开契约的正负用例，调用真实 TLS listener。"""
+import json
+import time
+import uuid
+from harness import b64, unb64
+
+
+def check(h):
+    h.request("GET", "/v0/health")
+    caps = h.request("GET", "/v0/capabilities")
+    assert caps["implementation"] == "rust_server" and not caps["features"]["relay"]
+    a = h.account("account_a")
+    b = h.account("account_b")
+    h.request("GET", "/v0/account", token=a)
+    h.request("POST", "/v0/auth/login", {"username": "account_a", "password": "wrong-password-123"}, status=401, code="INVALID_CREDENTIALS")
+    h.request("POST", "/v0/auth/login", {"username": "unknown_user", "password": "wrong-password-123"}, status=401, code="INVALID_CREDENTIALS")
+    h.request("POST", "/v0/auth/register", {"username": "account_a", "password": h.password}, status=409, code="USERNAME_TAKEN")
+    source, target, third = [h.enroll(a) for _ in range(3)]
+    other = h.enroll(b)
+    h.request("POST", "/v0/devices", target["registration"], a, status=410, code="CHALLENGE_EXPIRED")
+    h.request("GET", f"/v0/devices/{source['id']}", token=b, status=404)
+    h.request("GET", "/v0/devices", token=source["token"])
+    h.request("GET", f"/v0/devices/{source['id']}", token=a)
+    h.request("PATCH", f"/v0/devices/{source['id']}", {"display_name": "已改名"}, a)
+    page = h.request("GET", "/v0/devices?limit=1", token=a)
+    assert "next_cursor" in page
+    h.request("GET", "/v0/devices?limit=1&cursor=" + page["next_cursor"], token=a)
+    h.request("GET", "/v0/devices?cursor=" + page["next_cursor"], token=b, status=410, code="CURSOR_EXPIRED")
+    h.request("GET", "/v0/devices?limit=51", token=a, status=400)
+    h.request("GET", "/v0/account", token=source["token"], status=403)
+    h.request("PUT", f"/v0/devices/{target['id']}/lease", {"accepting_sessions": True, "listen_window_seconds": 120}, a, status=403)
+    h.clear_rates()
+    h.lease(source, False)
+    lease = h.lease(target)
+    h.request("PUT", f"/v0/devices/{target['id']}/lease", {"accepting_sessions": True, "listen_window_seconds": 120}, target["token"], status=429)
+    h.clear_rates()
+    assert h.lease(target)["listening_until"] == lease["listening_until"], "续租不得延长监听窗口"
+    h.request("POST", "/v0/sessions", {"target_device_id": other["id"], "wire_version": "ornova/0.1", "requested_grant": "diagnostic_echo"}, source["token"], status=404, idem=uuid.uuid4().hex)
+    pending = h.session(source, target)
+    sid = pending["session_id"]
+    assert "admission" not in pending and "candidate_sets" not in pending
+    h.request("GET", f"/v0/sessions/{sid}", token=a, status=403)
+    h.request("GET", f"/v0/sessions/{sid}", token=third["token"], status=404)
+    h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, source["token"], status=403, idem=uuid.uuid4().hex)
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": []}, source["token"], status=409)
+    h.request("POST", f"/v0/sessions/{sid}/reject", {"expected_revision": 1}, target["token"], idem=uuid.uuid4().hex)
+    h.request("GET", "/v0/mailbox", token=source["token"])
+    h.clear_rates()
+    idem = uuid.uuid4().hex
+    pending = h.session(source, target, idem)
+    assert h.session(source, target, idem)["session_id"] == pending["session_id"]
+    h.request("POST", "/v0/sessions", {"target_device_id": third["id"], "wire_version": "ornova/0.1", "requested_grant": "diagnostic_echo"}, source["token"], status=409, code="IDEMPOTENCY_CONFLICT", idem=idem)
+    sid = pending["session_id"]
+    h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 2}, target["token"], status=409, idem=uuid.uuid4().hex)
+    accept_key = uuid.uuid4().hex
+    accepted = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=accept_key)
+    replay = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=accept_key)
+    assert replay["admission"] == accepted["admission"]
+    candidate = {"candidate_generation": 1, "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 15000, "expires_at": int(time.time()) + 55}]}
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", candidate, source["token"])
+    h.clear_rates()
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", candidate, source["token"])
+    h.clear_rates()
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": []}, source["token"], status=409)
+    value = h.request("GET", f"/v0/sessions/{sid}", token=target["token"])
+    assert value["candidate_sets"][0]["candidates"][0]["port"] == 15000
+    h.request("GET", "/v0/sessions?limit=1", token=source["token"])
+    mailbox = h.request("GET", "/v0/mailbox?limit=1", token=target["token"])
+    h.clear_rates()
+    h.request("GET", "/v0/mailbox?cursor=" + mailbox["next_cursor"], token=source["token"], status=410, code="CURSOR_EXPIRED")
+    close = h.request("POST", f"/v0/sessions/{sid}/close", {"reason": "coordination_complete"}, source["token"], idem=uuid.uuid4().hex)
+    assert close["state"] == "closed" and "admission" not in close and "candidate_sets" not in close
+    replay = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=accept_key)
+    assert replay["state"] == "closed" and "admission" not in replay
+    h.clear_rates()
+    restored = h.enroll(a, source["identity"], expected=200)
+    h.request("GET", "/v0/devices", token=source["token"], status=401)
+    h.request("DELETE", f"/v0/devices/{third['id']}", token=a, status=204)
+    h.request("DELETE", f"/v0/devices/{third['id']}", token=a, status=204)
+    h.request("GET", "/v0/devices", token=third["token"], status=401)
+    h.request("POST", "/v0/device_challenges", third["identity"][1], b, status=409, code="DEVICE_ID_CONFLICT")
+    # 设备恢复必须关闭仍在协调的会话，并使旧 token 失效。
+    h.clear_rates()
+    h.lease(restored, False)
+    h.lease(target)
+    active = h.session(restored, target)
+    h.request("POST", f"/v0/sessions/{active['session_id']}/accept", {"expected_revision": 1}, target["token"], idem=uuid.uuid4().hex)
+    newer = h.enroll(a, restored["identity"], expected=200)
+    terminated = h.request("GET", f"/v0/sessions/{active['session_id']}", token=target["token"])
+    assert terminated["state"] == "closed" and terminated["close_reason"] == "device_revoked" and "admission" not in terminated
+    h.request("GET", "/v0/devices", token=restored["token"], status=401)
+    restored = newer
+    h.request("POST", "/v0/auth/logout", token=b, status=204)
+    h.request("GET", "/v0/account", token=b, status=401)
+    expected = {op["operationId"] for methods in h.spec["paths"].values() for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")}
+    assert len(expected) == 21 and expected <= h.covered, "21 个操作覆盖不完整"
+    return a, restored, target

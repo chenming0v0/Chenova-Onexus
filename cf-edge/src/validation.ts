@@ -67,7 +67,7 @@ export async function body<T>(request: Request, schema: string): Promise<T> {
   const data = new Uint8Array(length); let offset = 0;
   for (const part of parts) { data.set(part, offset); offset += part.length; }
   let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { return fail(400,"INVALID_REQUEST"); }
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(data); } catch { return fail(400,"INVALID_REQUEST"); }
   const result = parseJson(text);
   if (schema === "SessionCreateRequest" && result && typeof result === "object" && "wire_version" in result && typeof result.wire_version === "string" && result.wire_version !== "ornova/0.1") {
     validate(schema, { ...result, wire_version: "ornova/0.1" }); fail(422, "UNSUPPORTED_PROTOCOL");

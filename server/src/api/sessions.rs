@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{auth::Principal, devices, input, snapshot};
+use crate::{
+    crypto,
+    error::{ApiError, ApiResult},
+    store,
+};
+use serde_json::{Value, json};
+use sqlx::{Row, SqliteConnection};
+
+fn body_hash(body: &Value) -> String {
+    crypto::digest(body.to_string().as_bytes())
+}
+async fn retry(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    path: &str,
+    key: &str,
+    body: &Value,
+    now: i64,
+) -> ApiResult<Option<Value>> {
+    input::identifier(key, 32)?;
+    let record=sqlx::query("SELECT body_hash,session_id FROM idempotency WHERE subject=? AND path=? AND key=? AND expires_at>?")
+        .bind(p.device_only()?).bind(path).bind(key).bind(now).fetch_optional(&mut *db).await?;
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    if record.get::<String, _>("body_hash") != body_hash(body) {
+        return Err(ApiError::new(409, "IDEMPOTENCY_CONFLICT"));
+    }
+    let id: String = record.get("session_id");
+    let row = match snapshot::visible(db, p, &id).await {
+        Ok(row) => row,
+        Err(e) if e.status == 404 => return Err(ApiError::new(410, "SESSION_EXPIRED")),
+        Err(e) => return Err(e),
+    };
+    if !path.ends_with("/close") {
+        snapshot::live(&row, now)?;
+    }
+    Ok(Some(snapshot::snapshot(db, &row, now).await?))
+}
+async fn remember(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    path: &str,
+    key: &str,
+    body: &Value,
+    id: &str,
+    now: i64,
+) -> ApiResult<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency WHERE subject=?")
+        .bind(p.device_only()?)
+        .fetch_one(&mut *db)
+        .await?;
+    if count >= 600 {
+        return Err(ApiError::quota());
+    }
+    sqlx::query("INSERT INTO idempotency VALUES (?,?,?,?,?,?)")
+        .bind(p.device_only()?)
+        .bind(path)
+        .bind(key)
+        .bind(body_hash(body))
+        .bind(id)
+        .bind(now + 600)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+pub async fn create(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    body: &Value,
+    key: &str,
+    now: i64,
+) -> ApiResult<Value> {
+    let device = p.device_only()?;
+    input::fields(
+        body,
+        &["target_device_id", "wire_version", "requested_grant"],
+        &[],
+    )?;
+    let target = input::string(body, "target_device_id")?;
+    let target_row = devices::owned(db, p, target, false).await?;
+    if device == target {
+        return Err(ApiError::invalid());
+    }
+    if input::string(body, "wire_version")? != "ornova/0.1" {
+        return Err(ApiError::new(422, "UNSUPPORTED_PROTOCOL"));
+    }
+    input::choice(body, "requested_grant", &["diagnostic_echo"])?;
+    if let Some(value) = retry(db, p, "POST /v0/sessions", key, body, now).await? {
+        return Ok(value);
+    }
+    if target_row.get::<i64, _>("lease_expires_at") <= now
+        || target_row.get::<i64, _>("listening_until") <= now
+    {
+        return Err(ApiError::new(409, "DEVICE_OFFLINE"));
+    }
+    for peer in [device, target] {
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sessions WHERE (initiator=? OR target=?) AND state='pending'",
+        )
+        .bind(peer)
+        .bind(peer)
+        .fetch_one(&mut *db)
+        .await?;
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM sessions WHERE initiator=? OR target=?")
+                .bind(peer)
+                .bind(peer)
+                .fetch_one(&mut *db)
+                .await?;
+        if pending >= 10 || total >= 200 {
+            return Err(ApiError::quota());
+        }
+    }
+    let id = crypto::id()?;
+    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,state,revision,created_at,expires_at) VALUES (?,?,?,?,'pending',1,?,?)")
+        .bind(&id).bind(&p.account).bind(device).bind(target).bind(now).bind(now+60).execute(&mut *db).await?;
+    sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id=?")
+        .bind(now + 120)
+        .bind(device)
+        .execute(&mut *db)
+        .await?;
+    store::event(db, target, &id, 1, "session_requested", now).await?;
+    remember(db, p, "POST /v0/sessions", key, body, &id, now).await?;
+    let row = snapshot::visible(db, p, &id).await?;
+    snapshot::snapshot(db, &row, now).await
+}
+pub async fn decide(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    id: &str,
+    action: &str,
+    body: &Value,
+    key: &str,
+    now: i64,
+) -> ApiResult<Value> {
+    let device = p.device_only()?;
+    let row = snapshot::visible(db, p, id).await?;
+    if action != "close" && row.get::<String, _>("target") != device {
+        return Err(ApiError::forbidden());
+    }
+    if action == "close" {
+        input::fields(body, &["reason"], &[])?;
+        input::choice(
+            body,
+            "reason",
+            &["user_cancelled", "connect_failed", "coordination_complete"],
+        )?;
+    } else {
+        input::fields(body, &["expected_revision"], &[])?;
+        input::number(body, "expected_revision", 1, 2147483647)?;
+    }
+    let path = format!("POST /v0/sessions/{id}/{action}");
+    if let Some(value) = retry(db, p, &path, key, body, now).await? {
+        return Ok(value);
+    }
+    if action == "close" {
+        store::terminate(db, id, "closed", Some(input::string(body, "reason")?), now).await?;
+    } else {
+        snapshot::live(&row, now)?;
+        if row.get::<String, _>("state") != "pending"
+            || row.get::<i64, _>("revision")
+                != input::number(body, "expected_revision", 1, 2147483647)?
+        {
+            return Err(ApiError::conflict());
+        }
+        if action == "reject" {
+            store::terminate(db, id, "rejected", None, now).await?;
+        } else {
+            let revision = row.get::<i64, _>("revision") + 1;
+            sqlx::query("UPDATE sessions SET state='accepted',revision=?,expires_at=?,context_id=?,admission_secret=?,admission_expires_at=? WHERE session_id=?")
+                .bind(revision).bind(now+120).bind(crypto::id()?).bind(crypto::token("")?).bind(now+60).bind(id).execute(&mut *db).await?;
+            for peer in [
+                row.get::<String, _>("initiator"),
+                row.get::<String, _>("target"),
+            ] {
+                sqlx::query(
+                    "UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id=?",
+                )
+                .bind(now + 120)
+                .bind(&peer)
+                .execute(&mut *db)
+                .await?;
+                store::event(db, &peer, id, revision, "session_accepted", now).await?;
+            }
+        }
+    }
+    remember(db, p, &path, key, body, id, now).await?;
+    let row = snapshot::visible(db, p, id).await?;
+    snapshot::snapshot(db, &row, now).await
+}
+pub async fn publish(
+    db: &mut SqliteConnection,
+    p: &Principal,
+    id: &str,
+    body: &Value,
+    now: i64,
+) -> ApiResult<Value> {
+    let device = p.device_only()?;
+    let row = snapshot::visible(db, p, id).await?;
+    snapshot::live(&row, now)?;
+    if row.get::<String, _>("state") != "accepted" {
+        return Err(ApiError::conflict());
+    }
+    input::fields(body, &["candidate_generation", "candidates"], &[])?;
+    let generation = input::number(body, "candidate_generation", 1, 2147483647)?;
+    let candidates = body["candidates"]
+        .as_array()
+        .ok_or_else(ApiError::invalid)?;
+    if candidates.len() > 8 {
+        return Err(ApiError::invalid());
+    }
+    // 同代重试先比较正文；候选过期不导致已成功发布的相同正文失去幂等性。
+    let old=sqlx::query("SELECT generation,body_hash,session_revision FROM candidates WHERE session_id=? AND device_id=?").bind(id).bind(device).fetch_optional(&mut *db).await?;
+    if let Some(old) = old {
+        let previous = old.get::<i64, _>("generation");
+        if generation < previous
+            || (generation == previous && old.get::<String, _>("body_hash") != body_hash(body))
+        {
+            return Err(ApiError::conflict());
+        }
+        if generation == previous {
+            return Ok(
+                json!({"session_id":id,"candidate_generation":generation,"session_revision":old.get::<i64,_>("session_revision")}),
+            );
+        }
+    }
+    for candidate in candidates {
+        input::fields(
+            candidate,
+            &["kind", "transport", "address", "port", "expires_at"],
+            &[],
+        )?;
+        input::choice(candidate, "kind", &["host", "srflx"])?;
+        input::choice(candidate, "transport", &["udp"])?;
+        let address = input::string(candidate, "address")?;
+        if address.len() > 45 || address.parse::<std::net::IpAddr>().is_err() {
+            return Err(ApiError::invalid());
+        }
+        input::number(candidate, "port", 1, 65535)?;
+        input::number(
+            candidate,
+            "expires_at",
+            now + 1,
+            (now + 60).min(row.get("expires_at")),
+        )?;
+    }
+    let revision = row.get::<i64, _>("revision") + 1;
+    sqlx::query("INSERT INTO candidates VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,device_id) DO UPDATE SET generation=excluded.generation,body_hash=excluded.body_hash,candidates_json=excluded.candidates_json,session_revision=excluded.session_revision")
+        .bind(id).bind(device).bind(generation).bind(body_hash(body)).bind(body["candidates"].to_string()).bind(revision).execute(&mut *db).await?;
+    sqlx::query("UPDATE sessions SET revision=? WHERE session_id=?")
+        .bind(revision)
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+    let peer = if row.get::<String, _>("initiator") == device {
+        row.get::<String, _>("target")
+    } else {
+        row.get::<String, _>("initiator")
+    };
+    store::event(db, &peer, id, revision, "candidates_updated", now).await?;
+    Ok(json!({"session_id":id,"candidate_generation":generation,"session_revision":revision}))
+}

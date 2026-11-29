@@ -65,17 +65,18 @@ jobs:
           npm run contract:compile
           npm run typecheck
       - name: 真实 workerd 与 D1 状态测试及响应 schema 验证
+        id: runtime_tests
         run: npm run test:runtime
       - name: 构建可部署包与对应源码
         run: |
           npm run build
           python scripts/package.py
       - name: 上传运行测试报告
-        if: always()
+        if: ${{ always() && (steps.runtime_tests.outcome == 'success' || steps.runtime_tests.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
           name: onexus-cf-test-results
-          path: cf-edge/test-results/
+          path: cf-edge/test-results/runtime.xml
           if-no-files-found: error
       - name: 上传 CF 交付包
         uses: actions/upload-artifact@v4

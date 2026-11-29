@@ -8,7 +8,7 @@
     ],
     "types": [
       "./worker-configuration.d.ts",
-      "@cloudflare/vitest-plugin",
+      "@cloudflare/vitest-plugin/types",
       "node"
     ],
     "strict": true,

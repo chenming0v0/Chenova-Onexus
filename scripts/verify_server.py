@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""静态检查、本地无编译核验、云端真实协议验收及发布包组装。"""
+import argparse
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def operations():
+    source = (ROOT / "server/src/api/mod.rs").read_text(encoding="utf-8")
+    return set(re.findall(r'\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*"([^"]+)",\s*"([^"]+)"\s*,?\s*\)', source))
+
+
+def static(spec_path):
+    spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
+    expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
+                for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
+                and op["operationId"] not in ("change_password", "issue_punch_grant", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
+    assert len(expected) == 21 and operations() == expected, "21 操作与共享 OpenAPI 不一致"
+    files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
+    files += list((ROOT / "tests").glob("*.py")) + [Path(__file__)]
+    for path in files:
+        data = path.read_bytes()
+        assert b"\r" not in data and b"SPDX-License-Identifier: AGPL-3.0-only" in data, str(path)
+        if path.suffix == ".py":
+            ast.parse(data.decode("utf-8"))
+    for path in ("Cargo.toml", "server/Cargo.toml", "tui/Cargo.toml", "rust-toolchain.toml"):
+        tomllib.loads((ROOT / path).read_text(encoding="utf-8"))
+    db = sqlite3.connect(":memory:")
+    db.executescript((ROOT / "server/migrations/0001_init.sql").read_text(encoding="utf-8"))
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+    queries = 0
+    for path in (ROOT / "server/src").rglob("*.rs"):
+        for query in re.findall(r'(?:query|query_scalar)(?:::[^\n]*?)?\(\s*"([^"\n]*)"', path.read_text(encoding="utf-8")):
+            db.execute("EXPLAIN " + query, [None] * query.count("?"))
+            queries += 1
+    db.close()
+    workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
+    assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
+    print(json.dumps({"static": "passed", "operations": 21, "sql_statements": queries, "source_files": len(files)}))
+
+
+def runtime(binaries):
+    if os.environ.get("CI") != "true":
+        raise SystemExit("运行时验证仅允许在 CI 执行；本地使用 --static。")
+    sys.path.insert(0, str(ROOT / "tests"))
+    from harness import Harness
+    import control_plane
+    import security_cases
+    import udp_cases
+    import certificate_cases
+    with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
+        harness = Harness(ROOT, binaries, temp)
+        try:
+            account, source, target = control_plane.check(harness)
+            security_cases.check(harness, account, source, target)
+            udp_cases.check(harness)
+            certificate_cases.check(harness)
+            report = {"result": "passed", "operations": sorted(harness.covered), "https": True,
+                      "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
+                      "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
+            (ROOT / "dist").mkdir(exist_ok=True)
+            (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print("真实 HTTPS/21 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")
+        finally:
+            harness.close()
+
+
+def package(binaries, target):
+    if os.environ.get("CI") != "true":
+        raise SystemExit("发布打包只在 CI 执行。")
+    dist = ROOT / "dist"
+    dist.mkdir(exist_ok=True)
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    name = f"Chenova-Onexus-{version}-{target}"
+    stage = dist / name
+    stage.mkdir()
+    suffix = ".exe" if "windows" in target else ""
+    for binary in ("onexus-server", "onexus-setup"):
+        source = Path(binaries) / (binary + suffix)
+        assert source.is_file() and source.stat().st_size > 10000, "可执行文件缺失或大小异常"
+        shutil.copy2(source, stage)
+    for item in ("openapi.yaml", "webui", "LICENSE", "LICENSES", "README.md", "CHANGELOG.md", "Cargo.lock"):
+        source = ROOT / item
+        assert source.exists(), f"交付文件缺失: {item}"
+        if source.is_dir():
+            shutil.copytree(source, stage / item, ignore=shutil.ignore_patterns("node_modules", ".git", "dist"))
+        else:
+            shutil.copy2(source, stage / item)
+    assert (stage / "webui/index.html").is_file(), "管理页面尚未集成"
+    shutil.copy2(dist / "verification.json", stage)
+    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
+    inventory = [{key: package.get(key) for key in ("name", "version", "license", "repository", "source")} for package in metadata["packages"]]
+    (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="onexus-source-") as temp:
+        source_stage = Path(temp) / "source"
+        source_stage.mkdir()
+        for item in ("server", "tui", "tests", "scripts", ".github", "webui", "cf-edge", "LICENSES"):
+            shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars", ".env"))
+        for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore"):
+            shutil.copy2(ROOT / item, source_stage / item)
+        dependency_root = source_stage / "rust-dependencies"
+        vendor_config = subprocess.check_output(["cargo", "vendor", "--locked", "--versioned-dirs", str(dependency_root)], cwd=ROOT, text=True)
+        # cargo vendor 的绝对位置仅属于 runner，归档配置改为项目内相对位置。
+        vendor_config = re.sub(r'^directory = .+$', 'directory = "rust-dependencies"', vendor_config, flags=re.MULTILINE)
+        (source_stage / ".cargo").mkdir()
+        (source_stage / ".cargo/config.toml").write_text(vendor_config, encoding="utf-8")
+        for package_info in metadata["packages"]:
+            if package_info["source"] is None:
+                continue
+            source = Path(package_info["manifest_path"]).parent
+            label = f"{package_info['name']}-{package_info['version']}"
+            notices = stage / "LICENSES" / label
+            license_files = [p for p in source.rglob("*") if p.is_file() and (p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")))]
+            if package_info.get("license_file"):
+                candidate = Path(package_info["license_file"])
+                license_files.append(candidate if candidate.is_absolute() else source / candidate)
+            for license_file in set(license_files):
+                if license_file.is_file():
+                    relative = license_file.relative_to(source)
+                    (notices / relative).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(license_file, notices / relative)
+        subprocess.run(["cargo", "metadata", "--offline", "--locked", "--format-version", "1"], cwd=source_stage, check=True, stdout=subprocess.DEVNULL)
+        archive = dist / f"{name}-source.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(source_stage, arcname=f"{name}-source")
+    info = {"version": version, "commit": os.environ.get("GITHUB_SHA"), "target": target,
+            "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+            "cargo_lock_sha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(),
+            "source_archive": archive.name, "source_archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            "linux_baseline": "Ubuntu 24.04 / glibc 2.39" if "linux" in target else None,
+            "protocol_dependency": [p for p in inventory if p["name"] == "ornova"]}
+    (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    sums = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(stage).as_posix()) for p in sorted(stage.rglob("*")) if p.is_file()]
+    (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8")
+    fmt = "zip" if "windows" in target else "gztar"
+    packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
+    if fmt == "gztar":
+        with tarfile.open(packed) as tar:
+            assert any(member.name.endswith("onexus-server") and member.mode & 0o111 for member in tar.getmembers()), "Linux 服务执行权限丢失"
+    top = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.name) for p in (archive, packed)]
+    (dist / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in top), encoding="utf-8")
+    print("发布包、对应源归档、依赖许可证、构建元信息及 SHA256SUMS 已生成。")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--static", action="store_true")
+    parser.add_argument("--spec", type=Path, default=ROOT / "openapi.yaml")
+    parser.add_argument("--runtime", action="store_true")
+    parser.add_argument("--package", action="store_true")
+    parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
+    parser.add_argument("--target")
+    args = parser.parse_args()
+    if args.static:
+        static(args.spec)
+    if args.runtime:
+        runtime(args.binaries)
+    if args.package:
+        assert args.target, "打包需要 --target"
+        package(args.binaries, args.target)
+
+
+if __name__ == "__main__":
+    main()

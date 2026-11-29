@@ -41,7 +41,9 @@ export async function account() {
 }
 export async function identity() {
   const keys=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]) as CryptoKeyPair;
-  const raw=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
+  const exported=await crypto.subtle.exportKey("raw",keys.publicKey);
+  if(!(exported instanceof ArrayBuffer))throw new TypeError("Ed25519 原始公钥导出必须返回 ArrayBuffer。");
+  const raw=new Uint8Array(exported);
   return {keys,device_id:await deviceId(raw),identity_key:{algorithm:"Ed25519",public_key:b64(raw)}};
 }
 export async function registration(token:string,who=identity()) {
