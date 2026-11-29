@@ -29,7 +29,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.10.9"
 url = "=2.5.9"
-ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "bd9b62462b96f4a777489afc656b9aeb16881805" }
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "36376ccc0e4b54a00209c4510235235e8deff054" }
 quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 log = { version = "=0.4.35", features = ["max_level_info", "release_max_level_info"] }
 
