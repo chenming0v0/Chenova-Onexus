@@ -4,6 +4,7 @@ mod cursor;
 mod devices;
 mod input;
 mod mailbox;
+mod media_lease;
 mod meta;
 mod sessions;
 mod snapshot;
@@ -53,6 +54,16 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
         "publish_candidates",
     ),
     ("POST", "/v0/sessions/{session_id}/close", "close_session"),
+    (
+        "PUT",
+        "/v0/sessions/{session_id}/lease",
+        "renew_session_lease",
+    ),
+    (
+        "DELETE",
+        "/v0/sessions/{session_id}/lease",
+        "revoke_session_lease",
+    ),
 ];
 #[derive(Clone)]
 pub struct App {
@@ -392,6 +403,8 @@ async fn dispatch(
         "accept_session" | "reject_session" | "close_session" => {
             sessions::decide(db, p, id, op.split('_').next().unwrap(), body, key()?, now).await?
         }
+        "renew_session_lease" => media_lease::renew(db, p, id, body, now).await?,
+        "revoke_session_lease" => media_lease::revoke(db, p, id, now).await?,
         "publish_candidates" => sessions::publish(db, p, id, body, now).await?,
         _ => return Err(ApiError::missing()),
     };

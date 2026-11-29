@@ -46,6 +46,22 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
         {
             value["admission"] = json!({"context_id":row.get::<String,_>("context_id"),"admission_secret":row.get::<String,_>("admission_secret"),"expires_at":row.get::<i64,_>("admission_expires_at")});
         }
+        let coordination = row
+            .get::<Option<i64>, _>("coordination_expires_at")
+            .unwrap_or(row.get("expires_at"));
+        value["coordination_expires_at"] = json!(coordination);
+        if let Some(maximum) = row.get::<Option<i64>, _>("media_lease_max_expires_at") {
+            value["media_lease"] = json!({
+                "max_expires_at":maximum,"renew_after_seconds":30,
+                "initiator_expires_at":row.get::<i64,_>("initiator_lease_expires_at"),
+                "target_expires_at":row.get::<i64,_>("target_lease_expires_at"),
+                "initiator_generation":row.get::<i64,_>("initiator_lease_generation"),
+                "target_generation":row.get::<i64,_>("target_lease_generation")
+            });
+        }
+        if coordination <= now {
+            return Ok(value);
+        }
         let sets=sqlx::query("SELECT device_id,generation,candidates_json,transport_identity_json FROM candidates WHERE session_id=? ORDER BY device_id").bind(&id).fetch_all(db).await?;
         let mut values = Vec::new();
         for set in sets {

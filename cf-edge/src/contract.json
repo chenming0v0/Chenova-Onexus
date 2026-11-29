@@ -1316,6 +1316,140 @@
           }
         }
       }
+    },
+    "/v0/sessions/{session_id}/lease": {
+      "put": {
+        "operationId": "renew_session_lease",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLeaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revoke_session_lease",
+        "tags": [
+          "signaling"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "signaling",
+        "x-implementations": [
+          "cf_edge",
+          "rust_server"
+        ],
+        "x-capability": "signaling_mailbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SessionResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2585,6 +2719,12 @@
               "device_revoked",
               "account_suspended"
             ]
+          },
+          "coordination_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "media_lease": {
+            "$ref": "#/components/schemas/MediaSessionLease"
           }
         }
       },
@@ -2716,7 +2856,8 @@
               "session_rejected",
               "candidates_updated",
               "session_closed",
-              "session_expired"
+              "session_expired",
+              "session_lease_renewed"
             ]
           },
           "created_at": {
@@ -2808,7 +2949,10 @@
           "listen_window_seconds",
           "idempotency_ttl_seconds",
           "punch_ticket_ttl_seconds",
-          "relay_allocation_ttl_seconds"
+          "relay_allocation_ttl_seconds",
+          "media_lease_ttl_seconds",
+          "media_lease_renew_after_seconds",
+          "media_session_max_seconds"
         ],
         "properties": {
           "max_request_body_bytes": {
@@ -2905,6 +3049,18 @@
           "relay_allocation_ttl_seconds": {
             "type": "integer",
             "const": 60
+          },
+          "media_lease_ttl_seconds": {
+            "type": "integer",
+            "const": 120
+          },
+          "media_lease_renew_after_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "media_session_max_seconds": {
+            "type": "integer",
+            "const": 28800
           }
         }
       },
@@ -3112,6 +3268,62 @@
                 "maximum": 86400
               }
             }
+          }
+        }
+      },
+      "SessionLeaseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_grant",
+          "lease_generation"
+        ],
+        "properties": {
+          "expected_grant": {
+            "type": "string",
+            "const": "media_session"
+          },
+          "lease_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "MediaSessionLease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_expires_at",
+          "renew_after_seconds",
+          "initiator_expires_at",
+          "target_expires_at",
+          "initiator_generation",
+          "target_generation"
+        ],
+        "properties": {
+          "max_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "renew_after_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "initiator_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "target_expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "initiator_generation": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "target_generation": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
           }
         }
       }

@@ -205,6 +205,7 @@ pub async fn decide(
             let revision = row.get::<i64, _>("revision") + 1;
             sqlx::query("UPDATE sessions SET state='accepted',revision=?,expires_at=?,context_id=?,admission_secret=?,admission_expires_at=? WHERE session_id=?")
                 .bind(revision).bind(now+120).bind(crypto::id()?).bind(crypto::token("")?).bind(now+60).bind(id).execute(&mut *db).await?;
+            super::media_lease::initialize(db, id, expected_grant, now).await?;
             for peer in [
                 row.get::<String, _>("initiator"),
                 row.get::<String, _>("target"),
@@ -236,6 +237,12 @@ pub async fn publish(
     snapshot::live(&row, now)?;
     if row.get::<String, _>("state") != "accepted" {
         return Err(ApiError::conflict());
+    }
+    let coordination: i64 = row
+        .get::<Option<i64>, _>("coordination_expires_at")
+        .unwrap_or(row.get("expires_at"));
+    if coordination <= now {
+        return Err(ApiError::new(410, "SESSION_EXPIRED"));
     }
     input::fields(
         body,
@@ -282,7 +289,7 @@ pub async fn publish(
             candidate,
             "expires_at",
             now + 1,
-            (now + 60).min(row.get("expires_at")),
+            (now + 60).min(row.get("expires_at")).min(coordination),
         )?;
     }
     store::rate(db, &format!("publish_candidates:{device}"), 1, 2, now).await?;

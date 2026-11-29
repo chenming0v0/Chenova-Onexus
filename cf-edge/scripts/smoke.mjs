@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { sharedScenario } from "./shared-scenario.mjs";
+import { mediaLeaseScenario } from "./media-lease-scenario.mjs";
 import { mediaGrantScenario } from "./media-grant-scenario.mjs";
 import * as validators from "../test/generated/validators.ts";
 const origin=new URL(process.env.ONEXUS_BASE_URL||"");
@@ -26,7 +27,13 @@ const purgeSessions=process.env.ONEXUS_TEST_DB?async(ids)=>{
   assert.equal(process.env.CI,"true");
   execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/shared_contract.py",import.meta.url)),"--purge",JSON.stringify(ids)],{stdio:"pipe"});
 }:undefined;
-if(process.env.ONEXUS_TEST_SCENARIO==="media_grant") {
+if(process.env.ONEXUS_TEST_SCENARIO==="media_lease") {
+  assert.ok(process.env.ONEXUS_TEST_DB);assert.equal(process.env.GITHUB_ACTIONS,"true");
+  await mediaLeaseScenario(call,async(action,id)=>{
+    execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/media_lease_fixture.py",import.meta.url)),action,...(id?[id]:[])],{stdio:"pipe"});
+  });
+  console.log("共享媒体续租合同通过：双方租约、并发、短协调窗口、撤销、过期重建。");
+} else if(process.env.ONEXUS_TEST_SCENARIO==="media_grant") {
   assert.ok(process.env.ONEXUS_TEST_DB);assert.equal(process.env.GITHUB_ACTIONS,"true");
   await mediaGrantScenario(call,async(action,id)=>{
     execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/media_grant_fixture.py",import.meta.url)),action,...(id?[id]:[])],{stdio:"pipe"});

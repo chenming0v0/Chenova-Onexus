@@ -84,5 +84,13 @@ export const operations = {
   "close_session": {
     "method": "POST",
     "path": "/v0/sessions/{session_id}/close"
+  },
+  "renew_session_lease": {
+    "method": "PUT",
+    "path": "/v0/sessions/{session_id}/lease"
+  },
+  "revoke_session_lease": {
+    "method": "DELETE",
+    "path": "/v0/sessions/{session_id}/lease"
   }
 };

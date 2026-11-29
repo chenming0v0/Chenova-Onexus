@@ -6,6 +6,7 @@ import { fail, json } from "./errors";
 import { rate } from "./rate";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { expireStatement, session, sessionView, idempotent } from "./session-store";
+import { MEDIA_LEASE_SECONDS,MEDIA_MAX_SECONDS } from "./media-lease";
 import { sessionCapacity } from "./session-capacity";
 import type { Context, DeviceRow, SessionRow, SessionGrant } from "./types";
 export async function createSession(c:Context) {
@@ -40,14 +41,19 @@ export async function decision(c:Context,id:string,accept:boolean) {
   const result=await idempotent(c,input,id,async()=>{
   const current=await session(c,id);
   if(current.target_id!==c.principal!.device_id)fail(403,"FORBIDDEN","只有目标设备可以批准或拒绝。");
-  const statements=[guard(c.env,"SESSION_EXPIRED","EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND expires_at>? AND state<>'expired')",id,c.now),
+  const now=c.now;
+  const statements=[guard(c.env,"SESSION_EXPIRED","EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND expires_at>? AND state<>'expired')",id,now),
     guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND state='pending' AND revision=?)",id,input.expected_revision)];
   // 在同一批准事务中核对权限；省略字段的旧客户端只可批准诊断。
   if(accept)statements.push(guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND requested_grant=?)",id,input.expected_grant??"diagnostic_echo"),
     sql(c.env,`UPDATE sessions SET state='accepted',revision=revision+1,updated_at=?,expires_at=?,
-    context_id=?,admission_secret=?,admission_expires_at=? WHERE session_id=?`,c.now,c.now+120,objectId(),b64(random(32)),c.now+60,id),
-    sql(c.env,"UPDATE devices SET polling_until=MAX(polling_until,?) WHERE device_id IN(?,?)",c.now+120,current.initiator_id,current.target_id));
-  else statements.push(sql(c.env,"UPDATE sessions SET state='rejected',revision=revision+1,updated_at=?,terminal_at=? WHERE session_id=?",c.now,c.now,id));
+    context_id=?,admission_secret=?,admission_expires_at=?,coordination_expires_at=?,
+    media_lease_max_expires_at=CASE WHEN requested_grant='media_session' THEN ? END,
+    initiator_lease_expires_at=CASE WHEN requested_grant='media_session' THEN ? END,
+    target_lease_expires_at=CASE WHEN requested_grant='media_session' THEN ? END
+    WHERE session_id=?`,now,now+120,objectId(),b64(random(32)),now+60,now+120,now+MEDIA_MAX_SECONDS,now+MEDIA_LEASE_SECONDS,now+MEDIA_LEASE_SECONDS,id),
+    sql(c.env,"UPDATE devices SET polling_until=MAX(polling_until,?) WHERE device_id IN(?,?)",now+120,current.initiator_id,current.target_id));
+  else statements.push(sql(c.env,"UPDATE sessions SET state='rejected',revision=revision+1,updated_at=?,terminal_at=? WHERE session_id=?",now,now,id));
   return statements;
   });
   return json(sessionView(result,c.now));

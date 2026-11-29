@@ -20,6 +20,7 @@ export async function session(c:Context,id:string) {
 export function sessionView(s:SessionRow,now:number) {
   const peer=(id:string,key:string,fingerprint:string)=>({device_id:id,identity_key:{algorithm:"Ed25519",public_key:key,fingerprint_sha256:fingerprint}});
   const active=s.state==="accepted"&&s.expires_at>now;
+  const coordinating=active&&(s.coordination_expires_at??s.expires_at)>now;
   const sets=["initiator","target"].flatMap(role=>{
     const generation=role==="initiator"?s.initiator_generation:s.target_generation;
     const identity=role==="initiator"?s.initiator_transport_identity:s.target_transport_identity;
@@ -29,7 +30,12 @@ export function sessionView(s:SessionRow,now:number) {
   });
   return {session_id:s.session_id,initiator:peer(s.initiator_id,s.initiator_key,s.initiator_fingerprint),target:peer(s.target_id,s.target_key,s.target_fingerprint),
     wire_version:"ornova/0.2",requested_grant:s.requested_grant,state:s.state,revision:s.revision,created_at:s.created_at,expires_at:s.expires_at,
-    ...(active?{candidate_sets:sets}:{}),...(active&&(s.admission_expires_at??0)>now&&s.admission_secret?{admission:{context_id:s.context_id,admission_secret:s.admission_secret,expires_at:s.admission_expires_at}}:{}),
+    ...(active?{coordination_expires_at:s.coordination_expires_at??s.expires_at}:{}),
+    ...(active&&s.media_lease_max_expires_at!==null?{media_lease:{
+      max_expires_at:s.media_lease_max_expires_at,renew_after_seconds:30,
+      initiator_expires_at:s.initiator_lease_expires_at,target_expires_at:s.target_lease_expires_at,
+      initiator_generation:s.initiator_lease_generation,target_generation:s.target_lease_generation}}:{}),
+    ...(coordinating?{candidate_sets:sets}:{}),...(active&&(s.admission_expires_at??0)>now&&s.admission_secret?{admission:{context_id:s.context_id,admission_secret:s.admission_secret,expires_at:s.admission_expires_at}}:{}),
     ...(s.close_reason?{close_reason:s.close_reason}:{})};
 }
 export function writable(c:Context,s:SessionRow) { if(s.state==="expired"||s.expires_at<=c.now)fail(410,"SESSION_EXPIRED"); }

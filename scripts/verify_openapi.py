@@ -62,6 +62,26 @@ def verify_grants(spec):
     assert schemas["WireVersion"]["enum"] == ["ornova/0.2"]
 
 
+
+def verify_media_lease(spec):
+    schemas = spec["components"]["schemas"]
+    request = schemas["SessionLeaseRequest"]
+    assert request["required"] == ["expected_grant", "lease_generation"]
+    assert request["properties"]["expected_grant"]["const"] == "media_session"
+    assert request["additionalProperties"] is False
+    assert schemas["MediaSessionLease"]["additionalProperties"] is False
+    assert schemas["Session"]["properties"]["media_lease"]["$ref"] == "#/components/schemas/MediaSessionLease"
+    assert "session_lease_renewed" in schemas["MailboxEvent"]["properties"]["event_type"]["enum"]
+    for name, seconds in (("media_lease_ttl_seconds", 120), ("media_lease_renew_after_seconds", 30), ("media_session_max_seconds", 28800)):
+        assert schemas["Limits"]["properties"][name]["const"] == seconds
+    path = spec["paths"]["/v0/sessions/{session_id}/lease"]
+    for method in ("put", "delete"):
+        assert path[method]["security"] == [{"device_bearer": []}]
+        assert path[method]["parameters"] == [{"$ref": "#/components/parameters/SessionId"}]
+    assert "requestBody" not in path["delete"]
+    assert path["put"]["requestBody"]["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/SessionLeaseRequest"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
@@ -69,6 +89,7 @@ def main():
     spec = yaml.load((ROOT / "openapi.yaml").read_text(encoding="utf-8"), Loader=UniqueLoader)
     assert spec["openapi"] == "3.1.0"
     verify_grants(spec)
+    verify_media_lease(spec)
     operations = {}
     for path, methods in spec["paths"].items():
         assert path.startswith("/v0/")
@@ -78,7 +99,7 @@ def main():
             assert op["operationId"] not in operations
             assert "security" in op and "responses" in op
             operations[op["operationId"]] = {"method": method.upper(), "path": path}
-    assert len(operations) == 21
+    assert len(operations) == 23
     for value in walk(spec):
         if not isinstance(value, dict):
             continue
@@ -106,7 +127,7 @@ def main():
         assert b"\r" not in path.read_bytes(), f"行尾必须为 LF: {path}"
     js = (ROOT / "webui/app.js").read_text(encoding="utf-8")
     assert not any(x in js for x in ("innerHTML", "localStorage", "sessionStorage"))
-    print("OpenAPI 静态检查通过：17 路径 / 21 操作，引用、路由、派生文件和 Web UI 同步。")
+    print("OpenAPI 静态检查通过：18 路径 / 23 操作，引用、路由、派生文件和 Web UI 同步。")
 
 if __name__ == "__main__":
     main()

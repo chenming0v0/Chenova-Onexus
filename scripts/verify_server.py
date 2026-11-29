@@ -31,7 +31,7 @@ def static(spec_path):
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
                 and op["operationId"] not in ("change_password", "issue_punch_grant", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
-    assert len(expected) == 21 and operations() == expected, "21 操作与共享 OpenAPI 不一致"
+    assert len(expected) == 23 and operations() == expected, "23 操作与共享 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
     files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
     for path in files:
@@ -44,7 +44,7 @@ def static(spec_path):
     db = sqlite3.connect(":memory:")
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
     queries = 0
     for path in (ROOT / "server/src").rglob("*.rs"):
         for query in re.findall(r'(?:query|query_scalar)(?:::[^\n]*?)?\(\s*"([^"\n]*)"', path.read_text(encoding="utf-8")):
@@ -53,7 +53,7 @@ def static(spec_path):
     db.close()
     workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
     assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
-    print(json.dumps({"static": "passed", "operations": 21, "sql_statements": queries, "source_files": len(files)}))
+    print(json.dumps({"static": "passed", "operations": 23, "sql_statements": queries, "source_files": len(files)}))
 
 
 def runtime(binaries):
@@ -67,9 +67,12 @@ def runtime(binaries):
     import certificate_cases
     import shared_contract
     import grant_migration
+    import lease_migration
     grant_migration.check(ROOT, binaries)
+    lease_migration.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries, "media_grant")
+    shared_contract.check(ROOT, binaries, "media_lease")
     with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
         harness = Harness(ROOT, binaries, temp)
         try:
@@ -81,10 +84,10 @@ def runtime(binaries):
                       "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
                       "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True,
                       "media_grant_scenario": "cf-edge/scripts/media-grant-scenario.mjs",
-                      "media_grant_lifecycle": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
+                      "media_grant_lifecycle": True, "media_lease_lifecycle": True, "lease_v3_migration": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
             (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
-            print("真实 HTTPS/21 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")
+            print("真实 HTTPS/23 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")
         finally:
             harness.close()
 

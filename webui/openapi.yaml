@@ -5,9 +5,8 @@ info:
   title: Chenova-Onexus HTTP 控制面
   version: 0.1.0-control2.1
   summary: CF 与 Rust 共享的账号、设备与有限会话协调契约。
-  description: 首版实现 21 个操作；云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充
-    base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应 no-store。账号与设备 Bearer 分离，并校验归属、参与者及撤销状态。HTTP 只协调身份公钥和候选；真正端到端握手由 Ornova
-    执行。admission_secret 只承担短时准入，不用于派生数据面加密密钥。
+  description: 实现 23 个操作（含媒体租约续期与撤销）；云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充 base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应
+    no-store。账号与设备 Bearer 分离，并校验归属、参与者及撤销状态。HTTP 只协调身份公钥和候选；真正端到端握手由 Ornova 执行。admission_secret 只承担短时准入，不用于派生数据面加密密钥。
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
@@ -509,8 +508,8 @@ paths:
     delete:
       operationId: revoke_device
       summary: 注销设备
-      description: 仅账号令牌可撤销本账号设备；原子失效设备令牌、租约、会话及可撤销票据。保存最小归属 tombstone，同 owner 重复删除返回 204，未知/他人返回 404。保持公钥派生 ID
-        不跨账号转移。 已签名的离线 UDP 票据最迟在各自短 TTL 到期停止生效；控制面撤销本身不能中断已建立的纯 P2P 数据通道。
+      description: 仅账号令牌可撤销本账号设备；原子失效设备令牌、租约、会话及可撤销票据。保存最小归属 tombstone，同 owner 重复删除返回 204，未知/他人返回 404。保持公钥派生 ID 不跨账号转移。 已签名的离线 UDP 票据最迟在各自短 TTL 到期停止生效；控制面撤销本身不能中断已建立的纯
+        P2P 数据通道。 媒体端侧须执行会话租约合同：在线检查获知关闭即停，失联最迟在最后确认的120秒租约截止停止。
       tags:
       - devices
       security:
@@ -596,9 +595,9 @@ paths:
     get:
       operationId: poll_mailbox
       summary: 轮询本设备短期信令
-      description: 只返回令牌绑定设备的提示，事件最多保留 300 秒、每设备 128 条。读取资格由独立 polling_until 控制：打开监听窗口或成功发起会话设置最多 120 秒的轮询截止时间，批准后双方可延至协调窗口结束；拒绝/关闭/过期保留原截止时间、不延长，使终态通知仍能取到。截止后返回
-        410 POLL_WINDOW_CLOSED；客户端停止自动轮询，重新等待须用户触发。每 2 秒最多一次；无长轮询、无任意 payload、无隐式续租。cursor 过期或有消息缺口返回 410 CURSOR_EXPIRED，客户端先取得新邮箱游标，再分页读取本设备
-        sessions 快照，再从新游标续读，以 revision 去重补齐并发变化。
+      description: 只返回令牌绑定设备的提示，事件最多保留 300 秒、每设备 128 条。读取资格由独立 polling_until 控制：打开监听窗口或成功发起会话设置最多 120 秒的轮询截止时间，批准后双方可延至协调窗口结束；拒绝/关闭/过期保留原截止时间、不延长，使终态通知仍能取到。截止后返回 410
+        POLL_WINDOW_CLOSED；客户端停止自动轮询，重新等待须用户触发。每 2 秒最多一次；无长轮询、无任意 payload、无隐式续租。cursor 过期或有消息缺口返回 410 CURSOR_EXPIRED，客户端先取得新邮箱游标，再分页读取本设备 sessions 快照，再从新游标续读，以 revision
+        去重补齐并发变化。 有效媒体续租只把双方 polling_until 延至会话有效 expires_at；诊断无此扩展。终态不再延长。session_lease_renewed 只携带提示，实际媒体租约须通过当前会话快照读取。
       tags:
       - signaling
       security:
@@ -757,8 +756,9 @@ paths:
     post:
       operationId: accept_session
       summary: 批准已申请权限的会话
-      description: 仅 target 设备在本地用户确认后调用，initiator 调用为 403，非参与者为 404。CAS expected_revision，pending→accepted，同时创建准入凭据并通知发起端；协调有效期从批准起
-        120 秒，准入 60 秒。目标须展示并确认本会话 requested_grant；expected_grant 必须与其相同，省略仅按 diagnostic_echo，故媒体必须显式传 media_session，不符返回 409 STATE_CONFLICT。不得以连通性或旧诊断批准代替媒体同意。重试不创建新准入材料；只在仍有效时返回材料。 双方 polling_until 可延至本次协调窗口截止时间；终态不提前关闭此短期通知窗口。
+      description: 仅 target 设备在本地用户确认后调用，initiator 调用为 403，非参与者为 404。CAS expected_revision，pending→accepted，同时创建准入凭据并通知发起端；协调有效期从批准起 120 秒，准入 60 秒。目标须展示并确认本会话 requested_grant；expected_grant
+        必须与其相同，省略仅按 diagnostic_echo，故媒体必须显式传 media_session，不符返回 409 STATE_CONFLICT。不得以连通性或旧诊断批准代替媒体同意。重试不创建新准入材料；只在仍有效时返回材料。 双方 polling_until 可延至本次协调窗口截止时间；终态不提前关闭此短期通知窗口。
+        新批准媒体额外创建双方120秒租约和8小时固定上限，诊断不创建租约；协调窗口固定在 coordination_expires_at，不随媒体续租改变。
       tags:
       - signaling
       security:
@@ -867,8 +867,9 @@ paths:
     put:
       operationId: publish_candidates
       summary: 发布本设备会话候选
-      description: 只允许 accepted 且协调有效的参与设备；源设备取 token。每次全量替换本设备候选，最多 8 个，generation 单调增加；不更新对端集合。每个候选 expires_at
-        必须大于服务端当前时间且不超过 min(now+60,session.expires_at)。新 generation 最多每 2 秒一次；相同 generation、相同完整正文立即重试成功并返回原 receipt，不再次消耗候选业务限频，主体总体限频仍保留。不同正文（包括公开证书）返回 409。transport_identity 与候选原子更新。不得接受任意 URL 或转发 HTTP 请求。
+      description: 只允许 accepted 且协调有效的参与设备；源设备取 token。每次全量替换本设备候选，最多 8 个，generation 单调增加；不更新对端集合。每个候选 expires_at 必须大于服务端当前时间且不超过 min(now+60,session.expires_at,session.coordination_expires_at)。新
+        generation 最多每 2 秒一次；相同 generation、相同完整正文立即重试成功并返回原 receipt，不再次消耗候选业务限频，主体总体限频仍保留。不同正文（包括公开证书）返回 409。transport_identity 与候选原子更新。不得接受任意 URL 或转发 HTTP 请求。 协调截止后即使媒体租约仍有效也返回410
+        SESSION_EXPIRED；已建立媒体可继续，重新连接须重新申请和批准。
       tags:
       - signaling
       security:
@@ -931,8 +932,9 @@ paths:
   /v0/sessions/{session_id}/close:
     post:
       operationId: close_session
-      summary: 关闭会话协调
-      description: 双方设备之一可关闭 pending/accepted，清除双方候选、准入与可撤销票据并通知对端；重复终态关闭返回当前快照，不重复通知。关闭仅结束控制面协调；客户端同步销毁本地连接材料和停止需要结束的数据面连接。
+      summary: 关闭会话并撤销媒体授权
+      description: 双方设备之一可关闭 pending/accepted，清除双方候选、准入与可撤销票据并通知对端；重复终态关闭返回当前快照，不重复通知。对 media_session，任何 reason（包括 coordination_complete）均撤销整个媒体授权，禁止在媒体刚连接成功时关闭协调会话。客户端同步取消本地媒体和传输；对端依据媒体租约检查周期和最后确认期限停止。diagnostic_echo
+        保持原关闭语义。
       tags:
       - signaling
       security:
@@ -980,6 +982,106 @@ paths:
           $ref: '#/components/responses/Unexpected'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v0/sessions/{session_id}/lease:
+    put:
+      operationId: renew_session_lease
+      summary: 确认本端继续授权媒体并续租
+      description: '仅已明确批准、尚未过期且带 media_lease 的 media_session 可续租。设备 Bearer 必须属于本会话一端，双方设备身份、公钥、账号和有效设备凭据均须匹配且未撤销；账号令牌403，非参与者404。expected_grant 必须显式为 media_session。lease_generation
+        按 session_id、调用设备独立从1开始、每次加1；同代重试返回当前快照，不重复延期/通知；旧代或跳代409。每次只把调用端租约延至 min(now+120,max_expires_at)，会话 expires_at 取双方租约与 max_expires_at 的最小值。两端建议每30秒各发一次，任何一端停止续租不能被对端代续。初始双方租约为批准时刻+120；max_expires_at
+        固定为批准时刻+28800（8小时），到期必须新建会话并再次明确批准。pending、诊断、已关闭/拒绝或旧数据库已批准但无 media_lease 的会话409；到期410，清理后404，不能恢复。无需 Idempotency-Key；请求体不接受身份、期限或权限变更。续租不重发/延长 admission，不延长
+        coordination_expires_at，不延长监听窗口；双方 polling_until 仅随有效 expires_at 延长。返回前重取快照，按当前 revision 使用结果。
+
+        客户端仅在用户授权的当前媒体会话仍运行时自动续租；每30秒续租并GET当前会话，邮箱只是额外提示。收到终态或凭据撤销须立即取消本地媒体/输入和传输；失联不能越过最后确认的 expires_at，最迟在任一端最后确认后120秒断开。对端在线时按该30秒检查周期感知撤销。客户端须按服务端时钟估计并用单调计时落实期限，不能用自己的成功心跳、过时响应或邮箱事件自行延长授权。'
+      tags:
+      - signaling
+      security:
+      - device_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: signaling
+      x-implementations:
+      - cf_edge
+      - rust_server
+      x-capability: signaling_mailbox
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionLeaseRequest'
+            examples:
+              example:
+                summary: 参与端第一次确认继续授权
+                value:
+                  expected_grant: media_session
+                  lease_generation: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+    delete:
+      operationId: revoke_session_lease
+      summary: 撤销媒体会话授权
+      description: 仅本 media_session 两端设备之一可调用，无正文、无修订号和 Idempotency-Key。pending/accepted 原子转 closed，close_reason=user_cancelled，清除准入与候选并通知双方；终态重复调用返回当前快照，不重复通知。诊断会话409；非参与者404，账号令牌403，已清理404。撤销成功后任何一端续租都不能恢复该会话；本端先立即停止媒体再发请求。对端按续租/GET周期（建议30秒）取得终态后立即停止，无法联系服务端时最多运行到最后已确认期限（最长120秒）。退出媒体或切换账号须停止本地续租并调用本接口或close；账号logout本身只撤销账号令牌，不代替媒体撤销。设备注销或恢复登记会原子关闭该设备全部未完成会话。
+      tags:
+      - signaling
+      security:
+      - device_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: signaling
+      x-implementations:
+      - cf_edge
+      - rust_server
+      x-capability: signaling_mailbox
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
 components:
   securitySchemes:
     account_bearer:
@@ -1324,6 +1426,9 @@ components:
                   idempotency_ttl_seconds: 600
                   punch_ticket_ttl_seconds: 30
                   relay_allocation_ttl_seconds: 60
+                  media_lease_ttl_seconds: 120
+                  media_lease_renew_after_seconds: 30
+                  media_session_max_seconds: 28800
     AccountResponse:
       description: 成功返回 Account。
       headers:
@@ -2239,7 +2344,8 @@ components:
           $ref: '#/components/schemas/Nonce'
         expires_at:
           $ref: '#/components/schemas/Timestamp'
-      description: 批准后只给两端设备的短效业务授权凭据；在标准 QUIC/TLS 1.3 双向认证完成后发送。接收端按 session/context、双方已认证设备身份、本会话 requested_grant 和期限原子消费；HTTP 重取不产生新的消费权，diagnostic_echo 材料不得用于 media_session。进程恢复时关闭旧协调会话并申请新 context；到期、关闭或撤销后不再返回。
+      description: 批准后只给两端设备的短效业务授权凭据；在标准 QUIC/TLS 1.3 双向认证完成后发送。接收端按 session/context、双方已认证设备身份、本会话 requested_grant 和期限原子消费；HTTP 重取不产生新的消费权，diagnostic_echo 材料不得用于 media_session。进程恢复时关闭旧协调会话并申请新
+        context；到期、关闭或撤销后不再返回。 媒体续租不延长此期限或重新生成凭据；重新握手/进程恢复须申请新会话。
       examples:
       - context_id: 1123456789abcdef0123456789abcdef
         admission_secret: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
@@ -2427,6 +2533,7 @@ components:
           $ref: '#/components/schemas/Timestamp'
         expires_at:
           $ref: '#/components/schemas/Timestamp'
+          description: pending为审批截止；accepted诊断为固定协调截止，带media_lease的媒体为双方共同有效租约截止。终态不可恢复。
         admission:
           $ref: '#/components/schemas/Admission'
         candidate_sets:
@@ -2442,10 +2549,12 @@ components:
           - coordination_complete
           - device_revoked
           - account_suspended
-      description: pending 最长 60 秒；target 原子批准后 accepted 的协调窗口 120 秒、准入凭据 60 秒。只有 accepted 且准入凭据仍有效时有 admission；只有
-        accepted 且协调窗口有效时有 candidate_sets，并滤去过期候选。终态不含这两个字段，终态记录保留 300 秒后不可取。accepted 仅证明信令批准，不证明 UDP、握手或媒体连接成功。
-        candidate_sets 内每个 device_id 必须是本会话一端且至多出现一次；未批准与终态必须省略 admission/candidate_sets，不以 null 代替。
-        requested_grant 从创建到终态保持不变，双方快照、分页与邮箱提示必须一致；任何后续请求均不能改写它。端侧只可使用仍有效且 accepted 的同一权限材料；收到拒绝、关闭、过期或设备撤销状态时须取消本地授权和连接，协调期限不能被媒体复用延长。
+        coordination_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          description: accepted快照返回的固定候选交换截止时间，批准时刻+120，续租不修改；旧库已批准记录使用原expires_at。
+        media_lease:
+          $ref: '#/components/schemas/MediaSessionLease'
+      description: pending最长60秒，目标必须明确批准原requested_grant。诊断accepted固定120秒；新批准媒体初始双方租约120秒，经PUT lease共同续租，绝对上限8小时。admission仅在accepted且原60秒准入仍有效时返回；candidate_sets仅在accepted且coordination_expires_at未过期时返回，滤去过期候选。媒体租约可以长于协调窗口，不能因此重用旧准入建立新连接。终态省略admission/candidate_sets/media_lease/coordination_expires_at，记录保留300秒。accepted仅证明授权批准，不证明媒体连接成功。candidate_sets每个device_id必须属于本会话且不重复。requested_grant从创建到终态固定，快照/分页/邮箱一致；诊断不能升级媒体。客户端收到终态或设备撤销立即取消授权与连接；失联按最后确认expires_at停止。旧数据库记录不被自动延长，无media_lease的旧accepted媒体必须新建并批准才可续租。
       examples:
       - session_id: 1123456789abcdef0123456789abcdef
         initiator:
@@ -2490,6 +2599,14 @@ components:
           admission_secret: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
           expires_at: 1795910460
         candidate_sets: []
+        coordination_expires_at: 1795910520
+        media_lease:
+          max_expires_at: 1795939200
+          renew_after_seconds: 30
+          initiator_expires_at: 1795910520
+          target_expires_at: 1795910520
+          initiator_generation: 0
+          target_generation: 0
     SessionList:
       type: object
       additionalProperties: false
@@ -2623,6 +2740,7 @@ components:
           - candidates_updated
           - session_closed
           - session_expired
+          - session_lease_renewed
         created_at:
           $ref: '#/components/schemas/Timestamp'
         expires_at:
@@ -2722,6 +2840,9 @@ components:
       - idempotency_ttl_seconds
       - punch_ticket_ttl_seconds
       - relay_allocation_ttl_seconds
+      - media_lease_ttl_seconds
+      - media_lease_renew_after_seconds
+      - media_session_max_seconds
       properties:
         max_request_body_bytes:
           type: integer
@@ -2780,7 +2901,7 @@ components:
         accepted_session_ttl_seconds:
           type: integer
           const: 120
-          description: 本版固定生命周期参数；对象 expires_at 还受撤销及上级资源剩余寿命约束。
+          description: 诊断固定协调期限，也是媒体初始期限；媒体续租受media_lease与独立coordination_expires_at约束。
         admission_ttl_seconds:
           type: integer
           const: 60
@@ -2818,6 +2939,18 @@ components:
           type: integer
           const: 60
           description: 本版固定生命周期参数；对象 expires_at 还受撤销及上级资源剩余寿命约束。
+        media_lease_ttl_seconds:
+          type: integer
+          const: 120
+          description: 媒体双方独立续租参数；不会延长审批、准入或候选交换窗口。
+        media_lease_renew_after_seconds:
+          type: integer
+          const: 30
+          description: 媒体双方独立续租参数；不会延长审批、准入或候选交换窗口。
+        media_session_max_seconds:
+          type: integer
+          const: 28800
+          description: 媒体双方独立续租参数；不会延长审批、准入或候选交换窗口。
       examples:
       - max_request_body_bytes: 16384
         max_page_size: 50
@@ -2841,6 +2974,9 @@ components:
         idempotency_ttl_seconds: 600
         punch_ticket_ttl_seconds: 30
         relay_allocation_ttl_seconds: 60
+        media_lease_ttl_seconds: 120
+        media_lease_renew_after_seconds: 30
+        media_session_max_seconds: 28800
     Features:
       type: object
       additionalProperties: false
@@ -3013,6 +3149,9 @@ components:
           idempotency_ttl_seconds: 600
           punch_ticket_ttl_seconds: 30
           relay_allocation_ttl_seconds: 60
+          media_lease_ttl_seconds: 120
+          media_lease_renew_after_seconds: 30
+          media_session_max_seconds: 28800
     ApiError:
       type: object
       additionalProperties: false
@@ -3071,6 +3210,53 @@ components:
           code: NOT_FOUND
           message: 资源不存在或不可见。
           request_id: 0123456789abcdef0123456789abcdef
+    SessionLeaseRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - expected_grant
+      - lease_generation
+      properties:
+        expected_grant:
+          type: string
+          const: media_session
+        lease_generation:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: 每个session_id、调用端独立计数；从1开始，每次加1，同代只读重试。
+      examples:
+      - expected_grant: media_session
+        lease_generation: 1
+    MediaSessionLease:
+      type: object
+      additionalProperties: false
+      required:
+      - max_expires_at
+      - renew_after_seconds
+      - initiator_expires_at
+      - target_expires_at
+      - initiator_generation
+      - target_generation
+      properties:
+        max_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        renew_after_seconds:
+          type: integer
+          const: 30
+        initiator_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        target_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        initiator_generation:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        target_generation:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      description: 仅新批准且仍有效的media_session返回。角色由Session.initiator/target固定绑定，期限由服务端决定；expires_at=min(initiator_expires_at,target_expires_at,max_expires_at)。每端初始代数0。任何终态省略此字段。旧数据库已批准媒体不自动加入续租，须重建。
   headers:
     NoStore:
       description: 所有 API 响应使用 no-store，禁止共享缓存。

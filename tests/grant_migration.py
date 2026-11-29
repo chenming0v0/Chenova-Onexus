@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""真实 Rust 服务启动时把 v2 SQLite 升为 v3，并通过 HTTPS 验证旧授权。"""
+"""真实 Rust 服务启动时把 v2 SQLite 升为当前schema，并通过 HTTPS 验证旧授权。"""
 from contextlib import closing
 import hashlib
 import json
@@ -56,8 +56,8 @@ def check(root, binaries):
         h = Harness(root, binaries, temp, before_start=prepare)
         try:
             with closing(sqlite3.connect(saved["path"])) as db:
-                assert db.execute("PRAGMA user_version").fetchone()[0] == 3
-                assert db.execute("SELECT * FROM sessions ORDER BY session_id").fetchall() == [r+("diagnostic_echo",) for r in saved["sessions"]]
+                assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+                assert db.execute("SELECT * FROM sessions ORDER BY session_id").fetchall() == [r+("diagnostic_echo", r[7] if r[4] == "accepted" else None, None, None, None, 0, 0) for r in saved["sessions"]]
                 assert db.execute("SELECT * FROM events ORDER BY event_id").fetchall() == [r+("diagnostic_echo",) for r in saved["events"]]
             for sid in (saved["pending"], saved["accepted"]):
                 value = h.request("GET", f"/v0/sessions/{sid}", token=saved["token"])

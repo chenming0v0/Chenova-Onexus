@@ -90,8 +90,16 @@ def check(h):
     assert terminated["state"] == "closed" and terminated["close_reason"] == "device_revoked" and "admission" not in terminated
     h.request("GET", "/v0/devices", token=restored["token"], status=401)
     restored = newer
+    # 新增媒体操作加入同一真实HTTP覆盖统计，完整生命周期另由共享场景验收。
+    h.clear_rates()
+    media = h.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}, restored["token"], status=201, idem=uuid.uuid4().hex)
+    media_path = f"/v0/sessions/{media['session_id']}"
+    h.request("POST", media_path + "/accept", {"expected_revision": 1, "expected_grant": "media_session"}, target["token"], idem=uuid.uuid4().hex)
+    renewed = h.request("PUT", media_path + "/lease", {"expected_grant": "media_session", "lease_generation": 1}, restored["token"])
+    assert renewed["media_lease"]["initiator_generation"] == 1
+    assert h.request("DELETE", media_path + "/lease", token=target["token"])["state"] == "closed"
     h.request("POST", "/v0/auth/logout", token=b, status=204)
     h.request("GET", "/v0/account", token=b, status=401)
     expected = {op["operationId"] for methods in h.spec["paths"].values() for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")}
-    assert len(expected) == 21 and expected <= h.covered, "21 个操作覆盖不完整"
+    assert len(expected) == 23 and expected <= h.covered, "23 个操作覆盖不完整"
     return a, restored, target
