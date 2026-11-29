@@ -91,7 +91,11 @@ pub async fn create(
     if input::string(body, "wire_version")? != "ornova/0.2" {
         return Err(ApiError::new(422, "UNSUPPORTED_PROTOCOL"));
     }
-    let grant = input::choice(body, "requested_grant", &["diagnostic_echo", "media_session"])?;
+    let grant = input::choice(
+        body,
+        "requested_grant",
+        &["diagnostic_echo", "media_session"],
+    )?;
     if let Some(value) = retry(db, p, "POST /v0/sessions", key, body, now).await? {
         return Ok(value);
     }
@@ -157,11 +161,19 @@ pub async fn decide(
             &["user_cancelled", "connect_failed", "coordination_complete"],
         )?;
     } else {
-        let optional: &[&str] = if action == "accept" { &["expected_grant"] } else { &[] };
+        let optional: &[&str] = if action == "accept" {
+            &["expected_grant"]
+        } else {
+            &[]
+        };
         input::fields(body, &["expected_revision"], optional)?;
         input::number(body, "expected_revision", 1, 2147483647)?;
         if body.get("expected_grant").is_some() {
-            input::choice(body, "expected_grant", &["diagnostic_echo", "media_session"])?;
+            input::choice(
+                body,
+                "expected_grant",
+                &["diagnostic_echo", "media_session"],
+            )?;
         }
     }
     let path = format!("POST /v0/sessions/{id}/{action}");
