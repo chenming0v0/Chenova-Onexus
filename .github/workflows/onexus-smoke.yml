@@ -8,6 +8,7 @@ on:
     branches: [dev]
     paths:
       - "server/**"
+      - "cf-edge/**"
       - ".github/workflows/onexus-smoke.yml"
 
 permissions:
@@ -95,4 +96,59 @@ jobs:
             smoke/api-smoke.log
             smoke/config.toml
             smoke/cert.pem
+          if-no-files-found: warn
+
+  cf-edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cf-edge/package-lock.json
+
+      - name: 安装依赖并初始化本地 D1
+        working-directory: cf-edge
+        run: |
+          npm ci
+          echo 'TICKET_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' > .dev.vars
+          npx wrangler d1 execute mofo --local --file=schema.sql
+
+      - name: 启动本地 Workers
+        working-directory: cf-edge
+        run: |
+          nohup npx wrangler dev --local --port 8791 > cf-edge.log 2>&1 &
+          echo $! > cf-edge.pid
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8791/healthz >/dev/null; then
+              echo "cf-edge ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "cf-edge 启动失败"; cat cf-edge.log; exit 1
+
+      - name: cf-edge API 冒烟
+        working-directory: cf-edge
+        run: python3 test/live_smoke.py http://127.0.0.1:8791 | tee cf-edge-smoke.log
+
+      - name: 停止 cf-edge
+        if: always()
+        working-directory: cf-edge
+        run: |
+          if [ -f cf-edge.pid ]; then kill "$(cat cf-edge.pid)" 2>/dev/null || true; fi
+          pkill -f "wrangler dev" 2>/dev/null || true
+          cat cf-edge.log || true
+
+      - name: 上传 cf-edge 冒烟记录
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-edge-smoke-result
+          path: |
+            cf-edge/cf-edge.log
+            cf-edge/cf-edge-smoke.log
           if-no-files-found: warn
