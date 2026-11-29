@@ -19,6 +19,8 @@ struct Cli {
     config: String,
     #[arg(long, help = "打印当前证书 SHA-256 指纹后退出")]
     print_fingerprint: bool,
+    #[arg(long, help = "开发模式：证书缺失时生成自签证书后继续")]
+    dev_self_signed: bool,
 }
 
 #[tokio::main]
@@ -30,6 +32,9 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let cli = Cli::parse();
     let config = Config::load(&cli.config).map_err(anyhow::Error::msg)?;
+    if cli.dev_self_signed {
+        ensure_dev_cert(&config.tls)?;
+    }
     if cli.print_fingerprint {
         let fingerprint = https::cert_fingerprint(&config.tls.cert_path)?;
         println!("SHA256:{fingerprint}");
@@ -46,5 +51,31 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(anyhow::Error::from)
         }
     )?;
+    Ok(())
+}
+
+/// 开发/CI 模式：证书不存在时生成 localhost 自签证书。
+fn ensure_dev_cert(tls: &onexus_core::config::TlsConfig) -> anyhow::Result<()> {
+    use std::path::Path;
+    if !tls.cert_path.is_empty()
+        && !tls.key_path.is_empty()
+        && Path::new(&tls.cert_path).exists()
+        && Path::new(&tls.key_path).exists()
+    {
+        return Ok(());
+    }
+    if tls.cert_path.is_empty() || tls.key_path.is_empty() {
+        anyhow::bail!("未配置证书路径，无法生成开发自签证书");
+    }
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()])?;
+    for path in [&tls.cert_path, &tls.key_path] {
+        if let Some(parent) = Path::new(path).parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    std::fs::write(&tls.cert_path, cert.pem())?;
+    std::fs::write(&tls.key_path, signing_key.serialize_pem())?;
+    tracing::info!(cert = %tls.cert_path, key = %tls.key_path, "已生成开发自签证书");
     Ok(())
 }

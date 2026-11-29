@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: onexus-smoke
+
+# 真实后端冒烟：启动 Onexus server（自签 TLS）→ API 全链路 → Oreach 信令客户端联调。
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - "server/**"
+      - ".github/workflows/onexus-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: 构建 server 与冒烟客户端
+        working-directory: server
+        run: cargo build --release --bin onexus-server --bin smoke
+
+      - name: 准备配置与自签证书
+        run: |
+          mkdir -p smoke
+          cat > smoke/config.toml <<'EOF'
+          [server]
+          https_addr = "127.0.0.1:47991"
+          udp_addr = "127.0.0.1:34790"
+
+          [tls]
+          cert_path = "cert.pem"
+          key_path = "key.pem"
+
+          [ticket]
+          secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          EOF
+          FP=$(server/target/release/onexus-server --config smoke/config.toml --dev-self-signed --print-fingerprint | tail -1 | sed 's/^SHA256://')
+          echo "ONEXUS_FP=$FP" >> "$GITHUB_ENV"
+          echo "fingerprint=$FP"
+
+      - name: 启动 server
+        run: |
+          nohup server/target/release/onexus-server --config smoke/config.toml > smoke/server.log 2>&1 &
+          echo $! > smoke/server.pid
+          for i in $(seq 1 40); do
+            if curl -sk https://127.0.0.1:47991/healthz >/dev/null; then
+              echo "server ready"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "server 启动失败"; cat smoke/server.log; exit 1
+
+      - name: server API 冒烟
+        run: server/target/release/smoke --base-url https://127.0.0.1:47991 | tee smoke/api-smoke.log
+
+      - name: 检出 Oreach 客户端
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Oreach
+          ref: dev
+          path: oreach
+
+      - name: 客户端信令联调
+        working-directory: oreach/engine
+        env:
+          ONEXUS_SMOKE_URL: https://127.0.0.1:47991
+        run: |
+          ONEXUS_SMOKE_FP="$ONEXUS_FP" cargo test -p mofo-session --test signaling_live -- --ignored --nocapture
+
+      - name: 停止 server
+        if: always()
+        run: |
+          if [ -f smoke/server.pid ]; then kill "$(cat smoke/server.pid)" 2>/dev/null || true; fi
+          cat smoke/server.log || true
+
+      - name: 上传冒烟记录
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: onexus-smoke-result
+          path: |
+            smoke/server.log
+            smoke/api-smoke.log
+            smoke/config.toml
+            smoke/cert.pem
+          if-no-files-found: warn
