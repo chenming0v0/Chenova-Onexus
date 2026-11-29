@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+import zipfile
 import yaml
 from archive_integrity import verify_package, verify_sums
 
@@ -154,7 +155,15 @@ def package(binaries, target):
     sums = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(stage).as_posix()) for p in sorted(stage.rglob("*")) if p.is_file()]
     (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8", newline="\n")
     fmt = "zip" if "windows" in target else "gztar"
-    packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
+    if fmt == "zip":
+        packed = dist / f"{name}.zip"
+        # crates.io 原始源码可能保留 1970 时间戳；ZIP 将其规范化为 1980。
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive_zip:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file():
+                    archive_zip.write(path, path.relative_to(dist).as_posix())
+    else:
+        packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
     if fmt == "gztar":
         with tarfile.open(packed) as tar:
             assert any(member.name.endswith("onexus-server") and member.mode & 0o111 for member in tar.getmembers()), "Linux 服务执行权限丢失"
