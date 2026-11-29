@@ -2311,7 +2311,7 @@
       "WireVersion": {
         "type": "string",
         "enum": [
-          "ornova/0.1"
+          "ornova/0.2"
         ]
       },
       "SessionCreateRequest": {
@@ -2421,15 +2421,53 @@
           }
         }
       },
+      "DeviceTransportIdentity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile",
+          "root_certificate_der",
+          "root_certificate_sha256",
+          "server_name"
+        ],
+        "properties": {
+          "profile": {
+            "type": "string",
+            "const": "quic-v1-x509/1"
+          },
+          "root_certificate_der": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2731,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "root_certificate_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "server_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253,
+            "pattern": "^d-[0-9a-f]{32}\\.[0-9a-f]{32}\\.devices\\.ornova\\.invalid$"
+          }
+        }
+      },
       "CandidateSet": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "device_id",
           "candidate_generation",
-          "candidates"
+          "candidates",
+          "transport_identity"
         ],
         "properties": {
+          "transport_identity": {
+            "$ref": "#/components/schemas/DeviceTransportIdentity"
+          },
           "device_id": {
             "$ref": "#/components/schemas/DeviceId"
           },
@@ -2452,9 +2490,13 @@
         "additionalProperties": false,
         "required": [
           "candidate_generation",
-          "candidates"
+          "candidates",
+          "transport_identity"
         ],
         "properties": {
+          "transport_identity": {
+            "$ref": "#/components/schemas/DeviceTransportIdentity"
+          },
           "candidate_generation": {
             "type": "integer",
             "minimum": 1,

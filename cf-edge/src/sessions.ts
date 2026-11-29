@@ -6,6 +6,7 @@ import { fail, json } from "./errors";
 import { rate } from "./rate";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { expireStatement, session, sessionView, idempotent } from "./session-store";
+import { sessionCapacity } from "./session-capacity";
 import type { Context, DeviceRow, SessionRow } from "./types";
 export async function createSession(c:Context) {
   const input=await body<{target_device_id:string;wire_version:string;requested_grant:string}>(c.request,"SessionCreateRequest");
@@ -14,9 +15,10 @@ export async function createSession(c:Context) {
   if(self===target)fail(400,"INVALID_REQUEST","目标必须是另一台设备。");
   const visible=await read<DeviceRow>(c,sql(c.env,"SELECT * FROM devices WHERE device_id=? AND account_id=?",target,c.principal!.account_id));
   if(!visible.length)fail(404,"NOT_FOUND");
-  const result=await idempotent(c,input,id,[
+  const result=await idempotent(c,input,id,async()=>[
     guard(c.env,"NOT_FOUND","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND account_id=?)",target,c.principal!.account_id),
     guard(c.env,"DEVICE_OFFLINE","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND revoked_at IS NULL AND lease_expires_at>? AND listening_until>?)",target,c.now,c.now),
+    ...sessionCapacity(c,target),
     ...[self,target].map(d=>guard(c.env,"QUOTA_EXCEEDED","(SELECT COUNT(*) FROM sessions WHERE (initiator_id=? OR target_id=?) AND state='pending' AND expires_at>?)<10",d,d,c.now)),
     sql(c.env,`INSERT INTO sessions(session_id,account_id,initiator_id,target_id,initiator_key,initiator_fingerprint,target_key,target_fingerprint,state,created_at,updated_at,expires_at)
       SELECT ?,a.account_id,a.device_id,b.device_id,a.public_key,a.fingerprint,b.public_key,b.fingerprint,'pending',?,?,?
@@ -35,6 +37,7 @@ export async function listSessions(c:Context) {
 }
 export async function decision(c:Context,id:string,accept:boolean) {
   const input=await body<{expected_revision:number}>(c.request,"SessionDecisionRequest");
+  const result=await idempotent(c,input,id,async()=>{
   const current=await session(c,id);
   if(current.target_id!==c.principal!.device_id)fail(403,"FORBIDDEN","只有目标设备可以批准或拒绝。");
   const statements=[guard(c.env,"SESSION_EXPIRED","EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND expires_at>? AND state<>'expired')",id,c.now),
@@ -43,11 +46,13 @@ export async function decision(c:Context,id:string,accept:boolean) {
     context_id=?,admission_secret=?,admission_expires_at=? WHERE session_id=?`,c.now,c.now+120,objectId(),b64(random(32)),c.now+60,id),
     sql(c.env,"UPDATE devices SET polling_until=MAX(polling_until,?) WHERE device_id IN(?,?)",c.now+120,current.initiator_id,current.target_id));
   else statements.push(sql(c.env,"UPDATE sessions SET state='rejected',revision=revision+1,updated_at=?,terminal_at=? WHERE session_id=?",c.now,c.now,id));
-  return json(sessionView(await idempotent(c,input,id,statements),c.now));
+  return statements;
+  });
+  return json(sessionView(result,c.now));
 }
 export async function closeSession(c:Context,id:string) {
-  const input=await body<{reason:string}>(c.request,"CloseSessionRequest");await session(c,id);
-  return json(sessionView(await idempotent(c,input,id,[sql(c.env,`UPDATE sessions SET state='closed',revision=revision+1,
+  const input=await body<{reason:string}>(c.request,"CloseSessionRequest");
+  return json(sessionView(await idempotent(c,input,id,async()=>{await session(c,id);return [sql(c.env,`UPDATE sessions SET state='closed',revision=revision+1,
     updated_at=?,terminal_at=?,close_reason=?,admission_secret=NULL,context_id=NULL,admission_expires_at=NULL,
-    initiator_candidates='[]',target_candidates='[]' WHERE session_id=? AND state IN('pending','accepted')`,c.now,c.now,input.reason,id)],true),c.now));
+    initiator_candidates='[]',target_candidates='[]',initiator_transport_identity=NULL,target_transport_identity=NULL WHERE session_id=? AND state IN('pending','accepted')`,c.now,c.now,input.reason,id)];},true),c.now));
 }

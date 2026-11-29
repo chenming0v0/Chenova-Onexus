@@ -220,7 +220,7 @@ pub async fn limits(
             )
             .await?
         }
-        "poll_mailbox" | "publish_candidates" | "renew_device_lease" => {
+        "poll_mailbox" | "renew_device_lease" => {
             store::rate(
                 db,
                 &format!(

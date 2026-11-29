@@ -28,11 +28,16 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *tx)
         .await?;
-    if version > 1 {
+    if version > 2 {
         return Err("数据库版本高于当前程序".into());
     }
     if version == 0 {
         sqlx::raw_sql(include_str!("../migrations/0001_init.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 2 {
+        sqlx::raw_sql(include_str!("../migrations/0002_transport_identity.sql"))
             .execute(&mut *tx)
             .await?;
     }

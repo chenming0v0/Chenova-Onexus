@@ -23,5 +23,5 @@ export async function capabilities(c:Context) {
     implementation:"cf_edge",deployment_mode:c.env.DEPLOYMENT_MODE==="self_hosted"?"self_hosted":"public",
     registration_mode:registrationMode(c),server_time:c.now,
     features:{accounts:true,devices:true,signaling_mailbox:true,punch:false,relay:false,admin:false,e2ee_handshake:false,media:false},
-    wire_versions:["ornova/0.1"],stun_endpoints:endpoints,limits});
+    wire_versions:["ornova/0.2"],stun_endpoints:endpoints,limits});
 }

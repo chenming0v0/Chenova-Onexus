@@ -27,7 +27,7 @@ pub fn live(row: &SqliteRow, now: i64) -> ApiResult<()> {
 pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> ApiResult<Value> {
     let id: String = row.get("session_id");
     let state: String = row.get("state");
-    let mut value = json!({"session_id":id,"wire_version":"ornova/0.1","requested_grant":"diagnostic_echo","state":state,"revision":row.get::<i64,_>("revision"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")});
+    let mut value = json!({"session_id":id,"wire_version":"ornova/0.2","requested_grant":"diagnostic_echo","state":state,"revision":row.get::<i64,_>("revision"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")});
     for role in ["initiator", "target"] {
         let device: String = row.get(role);
         let public: String = sqlx::query_scalar("SELECT public_key FROM devices WHERE device_id=?")
@@ -46,7 +46,7 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
         {
             value["admission"] = json!({"context_id":row.get::<String,_>("context_id"),"admission_secret":row.get::<String,_>("admission_secret"),"expires_at":row.get::<i64,_>("admission_expires_at")});
         }
-        let sets=sqlx::query("SELECT device_id,generation,candidates_json FROM candidates WHERE session_id=? ORDER BY device_id").bind(&id).fetch_all(db).await?;
+        let sets=sqlx::query("SELECT device_id,generation,candidates_json,transport_identity_json FROM candidates WHERE session_id=? ORDER BY device_id").bind(&id).fetch_all(db).await?;
         let mut values = Vec::new();
         for set in sets {
             let candidates: Vec<Value> =
@@ -56,7 +56,10 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
                 .into_iter()
                 .filter(|c| c["expires_at"].as_i64().is_some_and(|t| t > now))
                 .collect();
-            values.push(json!({"device_id":set.get::<String,_>("device_id"),"candidate_generation":set.get::<i64,_>("generation"),"candidates":candidates}));
+            let identity: Value =
+                serde_json::from_str(&set.get::<String, _>("transport_identity_json"))
+                    .map_err(|_| ApiError::new(503, "STORE_UNAVAILABLE"))?;
+            values.push(json!({"device_id":set.get::<String,_>("device_id"),"candidate_generation":set.get::<i64,_>("generation"),"candidates":candidates,"transport_identity":identity}));
         }
         value["candidate_sets"] = json!(values);
     }

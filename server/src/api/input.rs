@@ -154,6 +154,44 @@ pub fn identity(value: &Value) -> ApiResult<(&str, &str)> {
     }
     Ok((id, public))
 }
+pub fn transport_identity(value: &Value, device: &str) -> ApiResult<()> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    fields(
+        value,
+        &[
+            "profile",
+            "root_certificate_der",
+            "root_certificate_sha256",
+            "server_name",
+        ],
+        &[],
+    )?;
+    choice(value, "profile", &["quic-v1-x509/1"])?;
+    let encoded = string(value, "root_certificate_der")?;
+    if encoded.len() > 2731 {
+        return Err(ApiError::invalid());
+    }
+    let der = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|_| ApiError::invalid())?;
+    let hash = string(value, "root_certificate_sha256")?;
+    identifier(hash, 64)?;
+    let name = string(value, "server_name")?;
+    if der.is_empty()
+        || der.len() > 2048
+        || crate::crypto::b64(&der) != encoded
+        || crate::crypto::digest(&der) != hash
+        || name
+            != format!(
+                "d-{}.{}.devices.ornova.invalid",
+                &device[..32],
+                &device[32..]
+            )
+    {
+        return Err(ApiError::invalid());
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

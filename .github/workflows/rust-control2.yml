@@ -70,6 +70,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Prepare shared contract validators
+        run: |
+          npm install --global npm@11.19.1
+          cd cf-edge
+          npm ci
+          npm run contract:compile
       - name: Install toolchain and verification dependencies
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
@@ -95,4 +104,11 @@ jobs:
         with:
           name: Chenova-Onexus-${{ matrix.target }}
           path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Upload release assets from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-release-${{ matrix.target }}
+          path: dist/release-upload/
           if-no-files-found: error

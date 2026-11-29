@@ -190,6 +190,10 @@ class Harness:
             body["listen_window_seconds"] = 120
         return self.request("PUT", f"/v0/devices/{device['id']}/lease", body, device["token"])
 
+    def transport_identity(self, device):
+        fixture = json.loads((self.root / "cf-edge/scripts/transport-public.json").read_text())
+        return {**fixture["transport_identity"], "server_name": f"d-{device['id'][:32]}.{device['id'][32:]}.devices.ornova.invalid"}
+
     def session(self, source, target, idem=None):
-        return self.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.1", "requested_grant": "diagnostic_echo"},
+        return self.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"},
                             source["token"], status=201, idem=idem or uuid.uuid4().hex)

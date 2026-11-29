@@ -36,33 +36,32 @@ def check(h):
     h.request("PUT", f"/v0/devices/{target['id']}/lease", {"accepting_sessions": True, "listen_window_seconds": 120}, target["token"], status=429)
     h.clear_rates()
     assert h.lease(target)["listening_until"] == lease["listening_until"], "续租不得延长监听窗口"
-    h.request("POST", "/v0/sessions", {"target_device_id": other["id"], "wire_version": "ornova/0.1", "requested_grant": "diagnostic_echo"}, source["token"], status=404, idem=uuid.uuid4().hex)
+    h.request("POST", "/v0/sessions", {"target_device_id": other["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=404, idem=uuid.uuid4().hex)
     pending = h.session(source, target)
     sid = pending["session_id"]
     assert "admission" not in pending and "candidate_sets" not in pending
     h.request("GET", f"/v0/sessions/{sid}", token=a, status=403)
     h.request("GET", f"/v0/sessions/{sid}", token=third["token"], status=404)
     h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, source["token"], status=403, idem=uuid.uuid4().hex)
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": []}, source["token"], status=409)
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": []}, source["token"], status=409)
     h.request("POST", f"/v0/sessions/{sid}/reject", {"expected_revision": 1}, target["token"], idem=uuid.uuid4().hex)
     h.request("GET", "/v0/mailbox", token=source["token"])
     h.clear_rates()
     idem = uuid.uuid4().hex
     pending = h.session(source, target, idem)
     assert h.session(source, target, idem)["session_id"] == pending["session_id"]
-    h.request("POST", "/v0/sessions", {"target_device_id": third["id"], "wire_version": "ornova/0.1", "requested_grant": "diagnostic_echo"}, source["token"], status=409, code="IDEMPOTENCY_CONFLICT", idem=idem)
+    h.request("POST", "/v0/sessions", {"target_device_id": third["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=409, code="IDEMPOTENCY_CONFLICT", idem=idem)
     sid = pending["session_id"]
     h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 2}, target["token"], status=409, idem=uuid.uuid4().hex)
     accept_key = uuid.uuid4().hex
     accepted = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=accept_key)
     replay = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=accept_key)
     assert replay["admission"] == accepted["admission"]
-    candidate = {"candidate_generation": 1, "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 15000, "expires_at": int(time.time()) + 55}]}
+    candidate = {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 15000, "expires_at": int(time.time()) + 55}]}
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", candidate, source["token"])
     h.request("PUT", f"/v0/sessions/{sid}/candidates", candidate, source["token"])
     h.clear_rates()
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", candidate, source["token"])
-    h.clear_rates()
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": []}, source["token"], status=409)
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": []}, source["token"], status=409)
     value = h.request("GET", f"/v0/sessions/{sid}", token=target["token"])
     assert value["candidate_sets"][0]["candidates"][0]["port"] == 15000
     h.request("GET", "/v0/sessions?limit=1", token=source["token"])

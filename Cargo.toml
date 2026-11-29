@@ -25,11 +25,11 @@ rcgen = "=0.14.10"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
 rustls-pemfile = "=2.2.0"
 # 与协议仓已固定的 serde 版本统一，避免同一主版本精确依赖冲突。
-serde = { version = "=1.0.219", features = ["derive"] }
-serde_json = "=1.0.140"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
 sha2 = "=0.10.9"
 url = "=2.5.9"
-ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "125064eb18f4602e6ce8867b9b51d7ce6c87825d" }
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "e64dd0bf803bb4d15bf40ad767e3a19cbd60e66e" }
 
 [profile.release]
 lto = "thin"

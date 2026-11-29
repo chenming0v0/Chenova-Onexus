@@ -63,9 +63,9 @@ def check(h, account, source, target):
     result = h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=idem)
     assert "admission" not in result, "幂等重试泄露过期准入秘密"
     h.clear_rates()
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": [{"kind": "host", "transport": "udp", "address": "https://invalid.example", "port": 90, "expires_at": int(time.time()) + 20}]}, source["token"], status=400)
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": [{"kind": "host", "transport": "udp", "address": "https://invalid.example", "port": 90, "expires_at": int(time.time()) + 20}]}, source["token"], status=400)
     h.clear_rates()
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 90, "expires_at": int(time.time()) + 5}]}, source["token"])
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 90, "expires_at": int(time.time()) + 5}]}, source["token"])
     time.sleep(5.1)
     result = h.request("GET", f"/v0/sessions/{sid}", token=target["token"])
     assert not result["candidate_sets"][0]["candidates"], "候选到期后仍出现在响应中"

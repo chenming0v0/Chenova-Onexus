@@ -32,7 +32,7 @@ export async function challenge(c: Context) {
 }
 export function closeDeviceSessions(c: Context,id:string) {
   return sql(c.env,`UPDATE sessions SET state='closed',revision=revision+1,terminal_at=?,updated_at=?,close_reason='device_revoked',
-    admission_secret=NULL,context_id=NULL,admission_expires_at=NULL,initiator_candidates='[]',target_candidates='[]'
+    admission_secret=NULL,context_id=NULL,admission_expires_at=NULL,initiator_candidates='[]',target_candidates='[]',initiator_transport_identity=NULL,target_transport_identity=NULL
     WHERE (initiator_id=? OR target_id=?) AND state IN ('pending','accepted')`,c.now,c.now,id,id);
 }
 export async function registerDevice(c: Context) {

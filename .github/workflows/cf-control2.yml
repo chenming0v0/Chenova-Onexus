@@ -83,4 +83,11 @@ jobs:
         with:
           name: Chenova-Onexus-cf-control2
           path: cf-edge/dist/onexus-cf-control2/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: 上传同 run 发布资产与校验清单
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-cf-release-upload
+          path: cf-edge/dist/release-upload/
           if-no-files-found: error

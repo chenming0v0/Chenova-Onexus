@@ -52,7 +52,11 @@ async fn remember(
         .bind(p.device_only()?)
         .fetch_one(&mut *db)
         .await?;
-    if count >= 600 {
+    let account_count: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency i JOIN devices d ON d.device_id=i.subject WHERE d.account_id=?")
+        .bind(&p.account)
+        .fetch_one(&mut *db)
+        .await?;
+    if count >= 600 || account_count >= 6000 {
         return Err(ApiError::quota());
     }
     sqlx::query("INSERT INTO idempotency VALUES (?,?,?,?,?,?)")
@@ -80,21 +84,29 @@ pub async fn create(
         &[],
     )?;
     let target = input::string(body, "target_device_id")?;
-    let target_row = devices::owned(db, p, target, false).await?;
+    let target_row = devices::owned(db, p, target, true).await?;
     if device == target {
         return Err(ApiError::invalid());
     }
-    if input::string(body, "wire_version")? != "ornova/0.1" {
+    if input::string(body, "wire_version")? != "ornova/0.2" {
         return Err(ApiError::new(422, "UNSUPPORTED_PROTOCOL"));
     }
     input::choice(body, "requested_grant", &["diagnostic_echo"])?;
     if let Some(value) = retry(db, p, "POST /v0/sessions", key, body, now).await? {
         return Ok(value);
     }
-    if target_row.get::<i64, _>("lease_expires_at") <= now
+    if target_row.get::<i64, _>("revoked") != 0
+        || target_row.get::<i64, _>("lease_expires_at") <= now
         || target_row.get::<i64, _>("listening_until") <= now
     {
         return Err(ApiError::new(409, "DEVICE_OFFLINE"));
+    }
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE account_id=?")
+        .bind(&p.account)
+        .fetch_one(&mut *db)
+        .await?;
+    if total >= 2000 {
+        return Err(ApiError::quota());
     }
     for peer in [device, target] {
         let pending: i64 = sqlx::query_scalar(
@@ -110,7 +122,7 @@ pub async fn create(
                 .bind(peer)
                 .fetch_one(&mut *db)
                 .await?;
-        if pending >= 10 || total >= 200 {
+        if pending >= 10 || total >= 400 {
             return Err(ApiError::quota());
         }
     }
@@ -137,10 +149,6 @@ pub async fn decide(
     now: i64,
 ) -> ApiResult<Value> {
     let device = p.device_only()?;
-    let row = snapshot::visible(db, p, id).await?;
-    if action != "close" && row.get::<String, _>("target") != device {
-        return Err(ApiError::forbidden());
-    }
     if action == "close" {
         input::fields(body, &["reason"], &[])?;
         input::choice(
@@ -155,6 +163,10 @@ pub async fn decide(
     let path = format!("POST /v0/sessions/{id}/{action}");
     if let Some(value) = retry(db, p, &path, key, body, now).await? {
         return Ok(value);
+    }
+    let row = snapshot::visible(db, p, id).await?;
+    if action != "close" && row.get::<String, _>("target") != device {
+        return Err(ApiError::forbidden());
     }
     if action == "close" {
         store::terminate(db, id, "closed", Some(input::string(body, "reason")?), now).await?;
@@ -204,7 +216,12 @@ pub async fn publish(
     if row.get::<String, _>("state") != "accepted" {
         return Err(ApiError::conflict());
     }
-    input::fields(body, &["candidate_generation", "candidates"], &[])?;
+    input::fields(
+        body,
+        &["candidate_generation", "candidates", "transport_identity"],
+        &[],
+    )?;
+    input::transport_identity(&body["transport_identity"], device)?;
     let generation = input::number(body, "candidate_generation", 1, 2147483647)?;
     let candidates = body["candidates"]
         .as_array()
@@ -247,9 +264,10 @@ pub async fn publish(
             (now + 60).min(row.get("expires_at")),
         )?;
     }
+    store::rate(db, &format!("publish_candidates:{device}"), 1, 2, now).await?;
     let revision = row.get::<i64, _>("revision") + 1;
-    sqlx::query("INSERT INTO candidates VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,device_id) DO UPDATE SET generation=excluded.generation,body_hash=excluded.body_hash,candidates_json=excluded.candidates_json,session_revision=excluded.session_revision")
-        .bind(id).bind(device).bind(generation).bind(body_hash(body)).bind(body["candidates"].to_string()).bind(revision).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO candidates(session_id,device_id,generation,body_hash,candidates_json,session_revision,transport_identity_json) VALUES (?,?,?,?,?,?,?) ON CONFLICT(session_id,device_id) DO UPDATE SET generation=excluded.generation,body_hash=excluded.body_hash,candidates_json=excluded.candidates_json,session_revision=excluded.session_revision,transport_identity_json=excluded.transport_identity_json")
+        .bind(id).bind(device).bind(generation).bind(body_hash(body)).bind(body["candidates"].to_string()).bind(revision).bind(body["transport_identity"].to_string()).execute(&mut *db).await?;
     sqlx::query("UPDATE sessions SET revision=? WHERE session_id=?")
         .bind(revision)
         .bind(id)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { sharedScenario } from "./shared-scenario.mjs";
 import * as validators from "../test/generated/validators.ts";
 const origin=new URL(process.env.ONEXUS_BASE_URL||"");
@@ -19,5 +21,9 @@ async function call(method,path,token,body,key){
   if(response.status===429)assert.ok(Number(response.headers.get("Retry-After"))>0);
   return {status:response.status,value};
 }
-await sharedScenario(call,{invites:[process.env.ONEXUS_INVITE_1,process.env.ONEXUS_INVITE_2]});
+const purgeSessions=process.env.ONEXUS_TEST_DB?async(ids)=>{
+  assert.equal(process.env.CI,"true");
+  execFileSync(process.env.ONEXUS_TEST_PYTHON,[fileURLToPath(new URL("../../tests/shared_contract.py",import.meta.url)),"--purge",JSON.stringify(ids)],{stdio:"pipe"});
+}:undefined;
+await sharedScenario(call,{invites:[process.env.ONEXUS_INVITE_1,process.env.ONEXUS_INVITE_2],purgeSessions});
 console.log("共享后端闭环通过：账号、签名设备、权限、会话、候选、撤销。");

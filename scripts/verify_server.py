@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import tomllib
 import yaml
+from archive_integrity import verify_package, verify_sums
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +32,7 @@ def static(spec_path):
                 and op["operationId"] not in ("change_password", "issue_punch_grant", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
     assert len(expected) == 21 and operations() == expected, "21 操作与共享 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
-    files += list((ROOT / "tests").glob("*.py")) + [Path(__file__)]
+    files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
     for path in files:
         data = path.read_bytes()
         assert b"\r" not in data and b"SPDX-License-Identifier: AGPL-3.0-only" in data, str(path)
@@ -40,8 +41,9 @@ def static(spec_path):
     for path in ("Cargo.toml", "server/Cargo.toml", "tui/Cargo.toml", "rust-toolchain.toml"):
         tomllib.loads((ROOT / path).read_text(encoding="utf-8"))
     db = sqlite3.connect(":memory:")
-    db.executescript((ROOT / "server/migrations/0001_init.sql").read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+    for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
+        db.executescript(migration.read_text(encoding="utf-8"))
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
     queries = 0
     for path in (ROOT / "server/src").rglob("*.rs"):
         for query in re.findall(r'(?:query|query_scalar)(?:::[^\n]*?)?\(\s*"([^"\n]*)"', path.read_text(encoding="utf-8")):
@@ -62,6 +64,8 @@ def runtime(binaries):
     import security_cases
     import udp_cases
     import certificate_cases
+    import shared_contract
+    shared_contract.check(ROOT, binaries)
     with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
         harness = Harness(ROOT, binaries, temp)
         try:
@@ -71,9 +75,10 @@ def runtime(binaries):
             certificate_cases.check(harness)
             report = {"result": "passed", "operations": sorted(harness.covered), "https": True,
                       "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
+                      "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True,
                       "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
-            (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
             print("真实 HTTPS/21 操作/证书/过期/越权/并发重试/UDP STUN 验证通过。")
         finally:
             harness.close()
@@ -104,12 +109,12 @@ def package(binaries, target):
     shutil.copy2(dist / "verification.json", stage)
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     inventory = [{key: package.get(key) for key in ("name", "version", "license", "repository", "source")} for package in metadata["packages"]]
-    (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     with tempfile.TemporaryDirectory(prefix="onexus-source-") as temp:
         source_stage = Path(temp) / "source"
         source_stage.mkdir()
         for item in ("server", "tui", "tests", "scripts", ".github", "webui", "cf-edge", "LICENSES"):
-            shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars", ".env"))
+            shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars*", ".env*"))
         for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore"):
             shutil.copy2(ROOT / item, source_stage / item)
         dependency_root = source_stage / "rust-dependencies"
@@ -117,7 +122,7 @@ def package(binaries, target):
         # cargo vendor 的绝对位置仅属于 runner，归档配置改为项目内相对位置。
         vendor_config = re.sub(r'^directory = .+$', 'directory = "rust-dependencies"', vendor_config, flags=re.MULTILINE)
         (source_stage / ".cargo").mkdir()
-        (source_stage / ".cargo/config.toml").write_text(vendor_config, encoding="utf-8")
+        (source_stage / ".cargo/config.toml").write_text(vendor_config, encoding="utf-8", newline="\n")
         for package_info in metadata["packages"]:
             if package_info["source"] is None:
                 continue
@@ -137,23 +142,34 @@ def package(binaries, target):
         archive = dist / f"{name}-source.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(source_stage, arcname=f"{name}-source")
-    info = {"version": version, "commit": os.environ.get("GITHUB_SHA"), "target": target,
+    info = {"version": version, "commit": os.environ["GITHUB_SHA"], "target": target,
+            "run_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+            "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
             "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
             "cargo_lock_sha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(),
             "source_archive": archive.name, "source_archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "linux_baseline": "Ubuntu 24.04 / glibc 2.39" if "linux" in target else None,
             "protocol_dependency": [p for p in inventory if p["name"] == "ornova"]}
-    (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     sums = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(stage).as_posix()) for p in sorted(stage.rglob("*")) if p.is_file()]
-    (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8")
+    (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8", newline="\n")
     fmt = "zip" if "windows" in target else "gztar"
     packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
     if fmt == "gztar":
         with tarfile.open(packed) as tar:
             assert any(member.name.endswith("onexus-server") and member.mode & 0o111 for member in tar.getmembers()), "Linux 服务执行权限丢失"
+    verify_sums(stage)
+    verify_package(packed, prefix=name + "/")
+    upload = dist / "release-upload"
+    upload.mkdir()
+    for source in (archive, packed):
+        shutil.copy2(source, upload / source.name)
+        assert (upload / source.name).read_bytes() == source.read_bytes()
     top = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.name) for p in (archive, packed)]
-    (dist / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in top), encoding="utf-8")
-    print("发布包、对应源归档、依赖许可证、构建元信息及 SHA256SUMS 已生成。")
+    (dist / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in top), encoding="utf-8", newline="\n")
+    shutil.copy2(dist / "SHA256SUMS", upload / "SHA256SUMS")
+    verify_sums(upload)
+    print("发布包、对应源归档、依赖许可证、构建元信息及 SHA256SUMS 已生成并逐成员核对。")
 
 
 def main():

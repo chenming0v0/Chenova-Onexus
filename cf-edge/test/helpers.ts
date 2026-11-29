@@ -60,5 +60,5 @@ export async function listening(d:{id:string;token:string}) {
   const result=await api("PUT",`/v0/devices/${d.id}/lease`,d.token,{accepting_sessions:true,listen_window_seconds:120});expect(result.status).toBe(200);return result.value;
 }
 export async function pair() {const a=await account(),source=await device(a.token),target=await device(a.token);await listening(target);return {a,source,target};}
-export const create=(source:{token:string},target:{id:string},key=objectId())=>api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.1",requested_grant:"diagnostic_echo"},key);
+export const create=(source:{token:string},target:{id:string},key=objectId())=>api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},key);
 export async function expireToken(token:string) {await env.DB.prepare("UPDATE credentials SET expires_at=0 WHERE token_hash=?").bind(await sha(token)).run();}

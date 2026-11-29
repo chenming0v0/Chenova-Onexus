@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { canonical, sha } from "./crypto";
+import { canonical, sha, decode } from "./crypto";
 import { batch, guard, live, sql } from "./db";
 import { fail, json } from "./errors";
 import { body } from "./validation";
 import { session, writable } from "./session-store";
-import type { Candidate, Context, SessionRow } from "./types";
+import type { Candidate, DeviceTransportIdentity, Context, SessionRow } from "./types";
 export async function publishCandidates(c:Context,id:string) {
-  const input=await body<{candidate_generation:number;candidates:Candidate[]}>(c.request,"PublishCandidatesRequest");
+  const input=await body<{candidate_generation:number;candidates:Candidate[];transport_identity:DeviceTransportIdentity}>(c.request,"PublishCandidatesRequest");
+  const identity=input.transport_identity,der=decode(identity.root_certificate_der);
+  const device=c.principal!.device_id!;
+  if(der.length<1||der.length>2048||await sha(der)!==identity.root_certificate_sha256||
+    identity.server_name!==`d-${device.slice(0,32)}.${device.slice(32)}.devices.ornova.invalid`)fail(400,"INVALID_REQUEST");
   const current=await session(c,id);writable(c,current);
   if(current.state!=="accepted")fail(409,"STATE_CONFLICT");
   const role=current.initiator_id===c.principal!.device_id?"initiator":"target";
@@ -28,8 +32,8 @@ export async function publishCandidates(c:Context,id:string) {
       NOT EXISTS(SELECT 1 FROM rate_limits WHERE key=? AND resets_at>?)`,id,generation,limitKey,c.now),
     sql(c.env,`INSERT INTO rate_limits(key,count,resets_at) SELECT ?,1,? FROM sessions WHERE session_id=? AND ${role}_generation<?
       ON CONFLICT(key) DO UPDATE SET resets_at=excluded.resets_at`,limitKey,c.now+2,id,generation),
-    sql(c.env,`UPDATE sessions SET ${role}_generation=?,${role}_body_hash=?,${role}_candidates=?,${role}_receipt=revision+1,
-      revision=revision+1,updated_at=? WHERE session_id=? AND ${role}_generation<?`,generation,hash,JSON.stringify(input.candidates),c.now,id,generation)]);
+    sql(c.env,`UPDATE sessions SET ${role}_generation=?,${role}_body_hash=?,${role}_candidates=?,${role}_transport_identity=?,${role}_receipt=revision+1,
+      revision=revision+1,updated_at=? WHERE session_id=? AND ${role}_generation<?`,generation,hash,JSON.stringify(input.candidates),JSON.stringify(identity),c.now,id,generation)]);
   const latest=await session(c,id);writable(c,latest);
   if(latest.state!=="accepted"||latest[`${role}_generation`]!==generation)fail(409,"STATE_CONFLICT");return json(receipt(latest));
 }

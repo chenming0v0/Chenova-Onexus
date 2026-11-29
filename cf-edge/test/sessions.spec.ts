@@ -2,6 +2,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach,expect,it } from "vitest";
 import { api,account,device,pair,create,clearRates } from "./helpers";
+import { transportIdentity } from "../scripts/transport-fixture.mjs";
 import { objectId } from "../src/crypto";
 beforeEach(clearRates);
 it("批准、候选、邮箱及关闭形成完整受控闭环",async()=>{
@@ -15,7 +16,7 @@ it("批准、候选、邮箱及关闭形成完整受控闭环",async()=>{
   const key=objectId();const accepted=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(accepted.status).toBe(200);expect(accepted.value.state).toBe("accepted");
   const repeated=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(repeated.value.admission).toEqual(accepted.value.admission);
   expect((await api("POST",`${path}/accept`,target.token,{expected_revision:2},key)).status).toBe(409);
-  const candidate={candidate_generation:1,candidates:[{kind:"host",transport:"udp",address:"192.168.1.10",port:5000,expires_at:Math.floor(Date.now()/1000)+60}]};
+  const candidate={candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address:"192.168.1.10",port:5000,expires_at:Math.floor(Date.now()/1000)+60}]};
   const published=await api("PUT",`${path}/candidates`,source.token,candidate);expect(published.status).toBe(200);
   expect((await api("PUT",`${path}/candidates`,source.token,candidate)).value).toEqual(published.value);
   expect((await api("PUT",`${path}/candidates`,source.token,{...candidate,candidates:[]})).status).toBe(409);
@@ -55,7 +56,7 @@ it("拒绝保持轮询窗口，过期和撤销去除全部连接材料",async()=
   await env.DB.prepare("UPDATE sessions SET expires_at=? WHERE session_id=?").bind(Math.floor(Date.now()/1000)-1,id).run();
   const expired=await api("GET",path,source.token);expect(expired.value.state).toBe("expired");expect(expired.value).not.toHaveProperty("candidate_sets");
   expect((await api("POST",`${path}/accept`,target.token,{expected_revision:1},key)).status).toBe(410);
-  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,candidates:[]})).status).toBe(410);
+  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]})).status).toBe(410);
   const next=(await create(source,target)).value.session_id;
   expect((await api("DELETE",`/v0/devices/${target.id}`,a.token)).status).toBe(204);
   expect((await api("GET",`/v0/sessions/${next}`,target.token)).status).toBe(401);
@@ -63,8 +64,8 @@ it("拒绝保持轮询窗口，过期和撤销去除全部连接材料",async()=
 });
 it("候选只接受 IP 字面量和有效 TTL，未批准不可提交",async()=>{
   const {source,target}=await pair(),id=(await create(source,target)).value.session_id,path=`/v0/sessions/${id}`;
-  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,candidates:[]})).status).toBe(409);
+  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]})).status).toBe(409);
   await api("POST",`${path}/accept`,target.token,{expected_revision:1},objectId());
-  for(const address of ["https://example.com","example.com","fe80::1%eth0"])expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,candidates:[{kind:"host",transport:"udp",address,port:5000,expires_at:Math.floor(Date.now()/1000)+60}]})).status).toBe(400);
-  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,candidates:[{kind:"host",transport:"udp",address:"127.0.0.1",port:5000,expires_at:Math.floor(Date.now()/1000)+600}]})).status).toBe(400);
+  for(const address of ["https://example.com","example.com","fe80::1%eth0"])expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address,port:5000,expires_at:Math.floor(Date.now()/1000)+60}]})).status).toBe(400);
+  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address:"127.0.0.1",port:5000,expires_at:Math.floor(Date.now()/1000)+600}]})).status).toBe(400);
 });
