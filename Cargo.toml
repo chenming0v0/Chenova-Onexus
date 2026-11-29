@@ -29,7 +29,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.10.9"
 url = "=2.5.9"
-ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "e64dd0bf803bb4d15bf40ad767e3a19cbd60e66e" }
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "dbc214508386fbac07ca700ad0ad2f8ccc8cddbe" }
 
 [profile.release]
 lto = "thin"
