@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: deploy-cf-edge
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "部署环境标签（仅用于摘要）"
+        required: true
+        default: production
+      d1_location:
+        description: "D1 主区域提示"
+        required: true
+        default: apac
+        type: choice
+        options: [apac, weur, eeur, wnam, enam, oc]
+      custom_domain:
+        description: "可选自定义域名（需已在 CF 账号内）"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cf-edge
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cf-edge
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CF_ACCOUNT_ID }}
+      TICKET_SECRET: ${{ secrets.TICKET_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cf-edge/package-lock.json
+
+      - name: 检查 secrets
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TICKET_SECRET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::缺少 GitHub Actions secret：$name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 部署 cf-edge
+        env:
+          INPUT_LOCATION: ${{ inputs.d1_location }}
+          INPUT_DOMAIN: ${{ inputs.custom_domain }}
+        run: |
+          chmod +x scripts/deploy-cf-edge.sh
+          args=(--location "$INPUT_LOCATION")
+          if [ -n "$INPUT_DOMAIN" ]; then
+            args+=(--domain "$INPUT_DOMAIN")
+          fi
+          ./scripts/deploy-cf-edge.sh "${args[@]}"
+
+      - name: 写入 job 摘要
+        if: always()
+        run: |
+          if [ -f deploy-summary.md ]; then
+            echo "## 环境：${{ inputs.environment }}" >> "$GITHUB_STEP_SUMMARY"
+            cat deploy-summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "部署未生成摘要，请查看上方日志。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 上传部署日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-edge-deploy-log
+          path: |
+            cf-edge/deploy.log
+            cf-edge/deploy-summary.md
+          if-no-files-found: warn

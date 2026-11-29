@@ -47,7 +47,19 @@ cargo run --manifest-path server/Cargo.toml --release -- --config deploy/config.
 cargo run --manifest-path server/Cargo.toml --release -- --config deploy/config.toml --print-fingerprint
 ```
 
-cf-edge 部署：创建 D1/KV 后填写 `cf-edge/wrangler.jsonc` 的 id，执行 `wrangler d1 execute mofo --file=schema.sql`，然后 `wrangler deploy`，并用 `wrangler secret put TICKET_SECRET` 配置票据密钥。
+## 一键部署公益后端（cf-edge）
+
+推荐用 GitHub Actions，脚本会幂等创建 D1/KV、写回 `wrangler.jsonc`、执行 schema、配置票据密钥、部署并做 `/healthz` 冒烟。
+
+1. 仓库 **Settings → Secrets and variables → Actions** 添加：
+   - `CLOUDFLARE_API_TOKEN`（权限：Workers Scripts Edit、D1 Edit、Workers KV Storage Edit）
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - `TICKET_SECRET`（32 字节以上随机串）
+   （也兼容旧的 `CF_API_TOKEN` / `CF_ACCOUNT_ID` 名称）
+2. 打开 **Actions → deploy-cf-edge → Run workflow**，可选 D1 区域（默认 `apac`）和自定义域名。
+3. 部署完成后在 job 摘要里复制 Worker 地址，填到客户端「服务器 → 添加服务器」。
+
+本地预检：`cd cf-edge && ./scripts/deploy-cf-edge.sh --dry-run`；本地真实部署需自行设置上述三个环境变量。
 
 ## 部署（全家桶）
 
