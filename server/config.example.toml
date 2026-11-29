@@ -1,0 +1,18 @@
+# Chenova-Onexus all-in-one 配置示例
+# 复制为 config.toml；证书与 secret 通常由 onexus-tui 生成
+
+[server]
+https_addr = "0.0.0.0:443"
+udp_addr = "0.0.0.0:3478"
+
+[tls]
+cert_path = "cert.pem"
+key_path = "key.pem"
+
+[limits]
+register_per_min = 6
+address_per_min = 30
+session_per_min = 12
+
+[ticket]
+secret = "<32 字节 hex，tui 生成>"

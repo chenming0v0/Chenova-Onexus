@@ -1,0 +1,10 @@
+[package]
+name = "onexus-udp"
+version = "0.1.0-m1"
+edition = "2021"
+description = "Onexus UDP 打洞协调与 STUN 最小实现"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+tokio = { workspace = true }
+tracing = { workspace = true }
