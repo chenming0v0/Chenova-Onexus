@@ -86,8 +86,21 @@ async def check(h, server):
         config = h.request("GET", "/v0/relay/config")
         assert config["enabled"] and config["allocation_lifetime_seconds"] == 600
         assert config["credential_ttl_seconds"] == 60
+        assert config["max_peer_udp_payload"] == 1452 and config["dont_fragment"] is True
         assert h.request("GET", "/v0/capabilities")["features"]["relay"]
         assert h.request("GET", "/v0/relay/registry")["verification"] == "unverified"
+        path = create()
+        accept(path)
+        candidate_expiry = int(time.time()) + 55
+        candidates = [{"kind": kind, "transport": "udp", "address": address, "port": 50000, "expires_at": candidate_expiry}
+                      for kind, address in (("host", "192.168.1.10"), ("srflx", "198.51.100.20"), ("relay", "11.76.0.1"))]
+        h.request("PUT", path + "/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": candidates}, source["token"])
+        published = h.request("GET", path, token=source["token"])
+        assert published["candidate_sets"][0]["candidates"] == candidates
+        for invalid_address in ("10.0.0.1", "2001:db8::1"):
+            invalid = [{"kind": "relay", "transport": "udp", "address": invalid_address, "port": 50000, "expires_at": candidate_expiry}]
+            h.request("PUT", path + "/candidates", {"candidate_generation": 2, "transport_identity": h.transport_identity(source), "candidates": invalid}, source["token"], status=400)
+        h.request("POST", path + "/close", {"reason": "coordination_complete"}, source["token"], idem=uuid.uuid4().hex)
         path = create()
         issue(path, source, 409)
         issue(path, third, 404)
@@ -204,8 +217,8 @@ async def check(h, server):
         for old in (old_a, old_b):
             await denied(client(server, old))
         print("TURN 设备撤销双向断流通过", flush=True)
-        return {"data_attribute_codec": True, "data_codec_payload_lengths": 1401, "empty_udp": True,
-                "payload_boundaries": [0, 1, 3, 1400, 1401], "send_data_indications": True,
+        return {"data_attribute_codec": True, "data_codec_payload_lengths": 1453, "empty_udp": True,
+                "payload_boundaries": [0, 1, 3, 1452, 1453], "send_data_indications": True,
                 "explicit_media_approval": True, "admission_60_seconds": True,
                 "media_lease_revoke": True, "session_close": True, "allocation_expiry": expiry}
     finally:

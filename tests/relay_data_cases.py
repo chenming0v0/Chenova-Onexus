@@ -29,7 +29,7 @@ async def verify_data_paths(a, b):
         await silent(b.receiver)
         await silent(b.indications)
     await request(b, stun.Method.CREATE_PERMISSION, **{"XOR-PEER-ADDRESS": a.relayed_address})
-    payloads = (b"with-permission", b"", b"\x00", b"abc", bytes(range(256)) * 5 + bytes(range(120)))
+    payloads = (b"with-permission", b"", b"\x00", b"abc", bytes(range(256)) * 5 + bytes(range(172)))
     for payload in payloads:
         await a.send_data(payload, b.relayed_address)
         assert await receive(b.indications) == (payload, a.relayed_address)
@@ -42,8 +42,8 @@ async def verify_data_paths(a, b):
         a.send_stun(message, a.server)
         await silent(b.indications)
         await silent(b.receiver)
-    await a.send_data(b"x" * 1401, b.relayed_address)
-    send_indication(a, b"x" * 1401, b.relayed_address)
+    await a.send_data(b"x" * 1453, b.relayed_address)
+    send_indication(a, b"x" * 1453, b.relayed_address)
     await silent(b.indications)
     await silent(b.receiver)
     # 建立 B 的反向 channel 后，双向数据均由 aioice 自带 ChannelData 路径交付。
@@ -51,12 +51,12 @@ async def verify_data_paths(a, b):
     assert await receive(a.receiver) == (b"reverse", b.relayed_address)
     for payload in payloads:
         await round_trip(a, b, payload)
-    await a.send_data(b"x" * 1401, b.relayed_address)
-    await b.send_data(b"x" * 1401, a.relayed_address)
+    await a.send_data(b"x" * 1453, b.relayed_address)
+    await b.send_data(b"x" * 1453, a.relayed_address)
     await silent(a.receiver)
     await silent(b.receiver)
     await round_trip(a, b, b"after-boundary")
-    print("TURN 真实 UDP 通过：permission、Send/Data、双向 ChannelData、0/1/3/1400/1401 字节", flush=True)
+    print("TURN 真实 UDP 通过：permission、Send/Data、双向 ChannelData、0/1/3/1452/1453 字节", flush=True)
 
 
 async def verify_rate_limit(a, b):

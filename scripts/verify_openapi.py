@@ -90,6 +90,17 @@ def verify_relay(spec):
     assert schemas["RelayCredentialRequest"]["properties"]["expected_grant"]["const"] == "media_session"
     assert schemas["RelayCredentials"]["properties"]["requested_grant"]["const"] == "media_session"
     assert schemas["RelayCredentials"]["properties"]["password"]["$ref"] == "#/components/schemas/Nonce"
+    assert schemas["Candidate"]["properties"]["kind"]["enum"] == ["host", "srflx", "relay"]
+    relay = schemas["RelayConfiguration"]
+    assert {"max_peer_udp_payload", "dont_fragment"} <= set(relay["required"])
+    assert relay["properties"]["max_peer_udp_payload"]["const"] == 1452
+    assert relay["properties"]["dont_fragment"]["type"] == "boolean"
+    turn = spec["x-turn-policy"]
+    assert turn["max_payload_bytes"] == 1452
+    assert turn["max_channel_udp_payload_bytes"] == 1456
+    assert turn["max_send_indication_udp_payload_bytes"] == 1496
+    assert turn["max_data_indication_udp_payload_bytes"] == 1488
+    assert turn["dont_fragment"] is True
     for method in ("put", "delete"):
         operation = spec["paths"]["/v0/sessions/{session_id}/relay"][method]
         assert operation["security"] == [{"device_bearer": []}]

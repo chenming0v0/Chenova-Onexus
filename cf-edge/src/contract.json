@@ -2801,7 +2801,8 @@
             "type": "string",
             "enum": [
               "host",
-              "srflx"
+              "srflx",
+              "relay"
             ]
           },
           "transport": {
@@ -3623,6 +3624,8 @@
           "max_allocations",
           "account_rate_multiplier",
           "peer_policy",
+          "max_peer_udp_payload",
+          "dont_fragment",
           "enabled",
           "urls",
           "bytes_per_second_per_device",
@@ -3672,6 +3675,13 @@
           "peer_policy": {
             "type": "string",
             "const": "public_ipv4_only"
+          },
+          "max_peer_udp_payload": {
+            "type": "integer",
+            "const": 1452
+          },
+          "dont_fragment": {
+            "type": "boolean"
           },
           "enabled": {
             "type": "boolean"
@@ -3874,7 +3884,11 @@
     "address_families": [
       "ipv4"
     ],
-    "max_payload_bytes": 1400,
+    "max_payload_bytes": 1452,
+    "max_channel_udp_payload_bytes": 1456,
+    "max_send_indication_udp_payload_bytes": 1496,
+    "max_data_indication_udp_payload_bytes": 1488,
+    "dont_fragment": true,
     "even_port_reservation": false,
     "credentials_are_media_authorization": false,
     "client_integration": "Oreach媒体端接入独立验收"

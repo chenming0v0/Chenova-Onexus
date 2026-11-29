@@ -101,8 +101,8 @@ def verify_data_codec():
     with patch.dict(stun.ATTRIBUTES_BY_TYPE):
         del stun.ATTRIBUTES_BY_TYPE[0x0013]
         assert "DATA" not in stun.parse_message(nonempty).attributes, "未复现固定 aioice 的属性忽略行为"
-    # 穷举媒体负载范围内的全部属性长度，覆盖 STUN 四字节填充和空 DATA。
-    for size in range(1401):
+    # 穷举 1452 字节 QUIC UDP 包范围内的属性长度，覆盖 STUN 四字节填充和空 DATA。
+    for size in range(1453):
         payload = bytes((index * 73 + size) & 0xFF for index in range(size))
         message = stun.Message(message_method=stun.Method.DATA, message_class=stun.Class.INDICATION)
         message.attributes.update({"XOR-PEER-ADDRESS": peer, "DATA": payload})
@@ -120,4 +120,4 @@ def verify_data_codec():
     for wire in (missing_data, missing_peer):
         probe.datagram_received(wire, probe.server)
         assert isinstance(probe.indications.queue.get_nowait(), AssertionError)
-    print("TURN DATA 回归通过：固定报文、空/非空、缺失属性及负载长度 0..1400", flush=True)
+    print("TURN DATA 回归通过：固定报文、空/非空、缺失属性及负载长度 0..1452", flush=True)

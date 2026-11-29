@@ -2,6 +2,7 @@
 pub mod config;
 pub mod policy;
 mod socket;
+mod udp;
 
 use crate::{
     DeployResult, crypto,
@@ -296,6 +297,7 @@ pub fn configuration(config: &crate::config::Config) -> Value {
     json!({"enabled":enabled,"protocol":"turn","transport":"udp","realm":"onexus",
         "urls":if enabled { vec![relay.unwrap().url()] } else { vec![] },
         "credential_ttl_seconds":60,"allocation_lifetime_seconds":600,"authorization_check_seconds":2,
+        "max_peer_udp_payload":1452,"dont_fragment":enabled,
         "max_allocations_per_device":2,"max_allocations_per_account":20,"max_allocations":128,
         "bytes_per_second_per_device":relay.map_or(4_000_000,|r|r.bytes_per_second),
         "packets_per_second_per_device":relay.map_or(8000,|r|r.packets_per_second),

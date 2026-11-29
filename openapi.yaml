@@ -2599,6 +2599,7 @@ components:
           enum:
           - host
           - srflx
+          - relay
         transport:
           type: string
           enum:
@@ -2611,7 +2612,7 @@ components:
           - type: string
             format: ipv6
             maxLength: 45
-          description: IP 字面量，禁止 DNS、URL 和带 scope ID 的地址；srflx 为客户端经 STUN 探测后自报，HTTP 服务不宣称已验证。
+          description: IP 字面量，禁止 DNS、URL 和带 scope ID 的地址；srflx 为客户端经 STUN 探测后自报；relay 为标准 TURN Allocate 返回的公网 IPv4 relayed address，仅作候选、不构成媒体授权或服务器信任。HTTP 服务不宣称已验证。
         port:
           type: integer
           minimum: 1
@@ -3512,6 +3513,8 @@ components:
       - max_allocations
       - account_rate_multiplier
       - peer_policy
+      - max_peer_udp_payload
+      - dont_fragment
       - enabled
       - urls
       - bytes_per_second_per_device
@@ -3550,6 +3553,13 @@ components:
         peer_policy:
           type: string
           const: public_ipv4_only
+        max_peer_udp_payload:
+          type: integer
+          const: 1452
+          description: TURN解封后的完整peer UDP数据报上限，包含QUIC封装。
+        dont_fragment:
+          type: boolean
+          description: enabled=true时监听及每个分配UDP socket均已设置并验证DF；不支持DF的平台不得启动TURN或宣告启用。
         enabled:
           type: boolean
         urls:
@@ -3581,7 +3591,9 @@ components:
         packets_per_second_per_device: 8000
         account_rate_multiplier: 4
         peer_policy: public_ipv4_only
-      description: 自建实例已成功绑定的标准TURN配置。分配默认600秒，可按标准Refresh续期，但所有数据包仍受媒体会话当前共同期限和撤销约束；凭据60秒内可建立新分配，已建立分配不因该准入窗口结束而断开。UDP负载最大1400字节，每设备双向合计令牌桶（突发容量为1秒速率），账号总速率为设备4倍；超额及私网/回环/链路本地/组播/保留目标直接丢弃。CF固定enabled=false。 旧Limits.relay_allocation_ttl_seconds固定60为预留合同值；标准TURN分配使用此处allocation_lifetime_seconds及协议响应。
+        max_peer_udp_payload: 1452
+        dont_fragment: false
+      description: 自建实例已成功绑定的标准TURN配置。分配默认600秒，可按标准Refresh续期，但所有数据包仍受媒体会话当前共同期限和撤销约束；凭据60秒内可建立新分配，已建立分配不因该准入窗口结束而断开。解封后peer UDP负载最大1452字节，包含完整QUIC UDP包；ChannelData最多1456字节，IPv4 Send Indication最多1496字节，Data Indication最多1488字节。监听及所有分配UDP socket均禁用IP分片；正式媒体在QUIC路径MTU确认容量。每设备双向合计令牌桶（突发容量为1秒速率），账号总速率为设备4倍；超额及私网/回环/链路本地/组播/保留目标直接丢弃。CF固定enabled=false且dont_fragment=false。旧Limits.relay_allocation_ttl_seconds固定60为预留合同值；标准TURN分配使用此处allocation_lifetime_seconds及协议响应。
     RelayRegistryEntry:
       type: object
       additionalProperties: false
@@ -3745,7 +3757,11 @@ x-turn-policy:
   - udp
   address_families:
   - ipv4
-  max_payload_bytes: 1400
+  max_payload_bytes: 1452
+  max_channel_udp_payload_bytes: 1456
+  max_send_indication_udp_payload_bytes: 1496
+  max_data_indication_udp_payload_bytes: 1488
+  dont_fragment: true
   even_port_reservation: false
   credentials_are_media_authorization: false
   client_integration: Oreach媒体端接入独立验收

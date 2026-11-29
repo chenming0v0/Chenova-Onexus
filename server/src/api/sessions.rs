@@ -278,10 +278,16 @@ pub async fn publish(
             &["kind", "transport", "address", "port", "expires_at"],
             &[],
         )?;
-        input::choice(candidate, "kind", &["host", "srflx"])?;
+        let kind = input::choice(candidate, "kind", &["host", "srflx", "relay"])?;
         input::choice(candidate, "transport", &["udp"])?;
         let address = input::string(candidate, "address")?;
-        if address.len() > 45 || address.parse::<std::net::IpAddr>().is_err() {
+        if address.len() > 45 {
+            return Err(ApiError::invalid());
+        }
+        let address = address.parse::<std::net::IpAddr>().map_err(|_| ApiError::invalid())?;
+        if kind == "relay"
+            && !matches!(address, std::net::IpAddr::V4(ip) if super::super::relay::policy::public_v4(ip))
+        {
             return Err(ApiError::invalid());
         }
         input::number(candidate, "port", 1, 65535)?;

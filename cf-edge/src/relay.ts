@@ -8,6 +8,7 @@ import type { Context } from "./types";
 export async function relayConfig(_c:Context) {
   return json({enabled:false,protocol:"turn",transport:"udp",realm:"onexus",urls:[],
     credential_ttl_seconds:60,allocation_lifetime_seconds:600,authorization_check_seconds:2,
+    max_peer_udp_payload:1452,dont_fragment:false,
     max_allocations_per_device:2,max_allocations_per_account:20,max_allocations:128,
     bytes_per_second_per_device:4000000,packets_per_second_per_device:8000,
     account_rate_multiplier:4,peer_policy:"public_ipv4_only"});

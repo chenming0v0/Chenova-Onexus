@@ -31,3 +31,5 @@ turn.workspace = true
 stun.workspace = true
 webrtc-util.workspace = true
 async-trait.workspace = true
+quinn.workspace = true
+log.workspace = true

@@ -2,6 +2,7 @@
 use super::{
     Grant, Runtime,
     policy::{self, Bucket, Quotas, Slot},
+    udp,
 };
 use async_trait::async_trait;
 use std::{
@@ -34,7 +35,7 @@ pub struct Listener {
 impl Listener {
     pub async fn bind(runtime: &Arc<Runtime>) -> std::io::Result<Self> {
         Ok(Self {
-            socket: UdpSocket::bind(runtime.config.bind).await?,
+            socket: udp::bind(runtime.config.bind)?,
             runtime: Arc::downgrade(runtime),
             global: Mutex::new(Bucket::new(100_000_000, 100_000)),
             control: Mutex::new(HashMap::new()),
@@ -184,7 +185,7 @@ impl RelayAddressGenerator for Generator {
             Quotas::reserve(&runtime.quotas, &grant.device, &grant.account).ok_or_else(fail)?;
         let mut selected = None;
         for port in runtime.config.min_port..=runtime.config.max_port {
-            if let Ok(sock) = UdpSocket::bind(SocketAddr::new(runtime.config.bind.ip(), port)).await
+            if let Ok(sock) = udp::bind(SocketAddr::new(runtime.config.bind.ip(), port))
             {
                 selected = Some(sock);
                 break;
@@ -267,13 +268,13 @@ impl Conn for RelaySocket {
                     Err(e) => return Err(e.into()),
                 },
             };
-            if n <= 1400 && self.peer(peer) && self.grant.traffic(n) {
+            if n <= 1452 && self.peer(peer) && self.grant.traffic(n) {
                 return Ok((n, peer));
             }
         }
     }
     async fn send_to(&self, buf: &[u8], target: SocketAddr) -> Result<usize> {
-        if buf.len() > 1400 || !self.peer(target) || !self.grant.traffic(buf.len()) {
+        if buf.len() > 1452 || !self.peer(target) || !self.grant.traffic(buf.len()) {
             return Ok(buf.len());
         }
         Ok(self.socket()?.send_to(buf, target).await?)
