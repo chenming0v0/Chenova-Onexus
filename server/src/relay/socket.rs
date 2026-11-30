@@ -270,10 +270,23 @@ impl Conn for RelaySocket {
             if n <= 1452 && self.peer(peer) && self.grant.traffic(n) {
                 return Ok((n, peer));
             }
+            eprintln!(
+                "relay 丢弃入站包: size={n} peer={peer} size_ok={} peer_ok={} live={}",
+                n <= 1452,
+                self.peer(peer),
+                self.grant.live()
+            );
         }
     }
     async fn send_to(&self, buf: &[u8], target: SocketAddr) -> Result<usize> {
         if buf.len() > 1452 || !self.peer(target) || !self.grant.traffic(buf.len()) {
+            eprintln!(
+                "relay 丢弃出站包: size={} peer={target} size_ok={} peer_ok={} live={}",
+                buf.len(),
+                buf.len() <= 1452,
+                self.peer(target),
+                self.grant.live()
+            );
             return Ok(buf.len());
         }
         Ok(self.socket()?.send_to(buf, target).await?)

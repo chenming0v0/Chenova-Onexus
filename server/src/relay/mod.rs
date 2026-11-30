@@ -251,6 +251,9 @@ impl Runtime {
                 }
             }
         }
+        if !removed.is_empty() {
+            eprintln!("relay reconcile 移除 {} 个分配（{}）", removed.len(), crypto::now());
+        }
         self.remove(removed).await;
     }
     pub async fn close(&self) {
@@ -289,7 +292,18 @@ impl AuthHandler for Auth {
         let grant = entries
             .get(username)
             .filter(|g| g.live() && g.admission_until.load(Ordering::Acquire) > crypto::now())
-            .ok_or(turn::Error::ErrClosed)?;
+            .ok_or_else(|| {
+                if let Some(g) = entries.get(username) {
+                    eprintln!(
+                        "relay 拒绝认证: live={} admission={} now={} revoked={}",
+                        g.live(),
+                        g.admission_until.load(Ordering::Acquire),
+                        crypto::now(),
+                        g.revoked.load(Ordering::Acquire)
+                    );
+                }
+                turn::Error::ErrClosed
+            })?;
         if realm != "onexus" {
             return Err(turn::Error::ErrClosed);
         }
