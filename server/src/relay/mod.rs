@@ -243,6 +243,12 @@ impl Runtime {
                 removed.push(grant.username.clone());
             } else {
                 *grant.deadline.lock().unwrap() = (expiry, checked);
+                // 会话续租后同步延长 TURN 准入窗口：客户端权限刷新会重新认证，
+                // 固定 60 秒窗口会在约两分钟处拒绝合法续租。
+                let renewed = (crypto::now() + 60).min(expiry);
+                if renewed > grant.admission_until.load(Ordering::Acquire) {
+                    grant.admission_until.store(renewed, Ordering::Release);
+                }
             }
         }
         self.remove(removed).await;
