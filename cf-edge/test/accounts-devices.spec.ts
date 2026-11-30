@@ -58,4 +58,8 @@ it("入口拒绝重复键、额外私钥、超限正文、HTTP 与非白名单 C
   expect((await api("GET","/v0/health")).status).toBe(200);
   const caps=(await api("GET","/v0/capabilities")).value;
   expect(caps.features).toMatchObject({accounts:true,devices:true,signaling_mailbox:true,relay:false,punch:false,e2ee_handshake:false,media:false});
+  const openapi=await exports.default.fetch("https://onexus.test/openapi.yaml");
+  expect(openapi.status).toBe(200);
+  expect(openapi.headers.get("Content-Type")).toBe("application/yaml; charset=utf-8");
+  const yaml=await openapi.text();expect(yaml).toContain("openapi: 3.1.0");expect(yaml).toContain("/v0/auth/register:");
 });

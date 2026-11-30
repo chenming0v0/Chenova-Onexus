@@ -6,6 +6,8 @@ const Ajv2020=require("ajv/dist/2020").default;
 const addFormats=require("ajv-formats").default;
 const standaloneCode=require("ajv/dist/standalone").default;
 const contract=JSON.parse(readFileSync(new URL("../src/contract.json",import.meta.url),"utf8"));
+const openapiYaml=readFileSync(new URL("../../openapi.yaml",import.meta.url),"utf8");
+writeFileSync(new URL("../src/openapi.ts",import.meta.url),`// SPDX-License-Identifier: AGPL-3.0-only\n// CI 从唯一正式契约生成；勿手动编辑。\nexport const openapiYaml=${JSON.stringify(openapiYaml)};\n`);
 const ajv=new Ajv2020({strict:false,allErrors:true,code:{source:true,esm:true}});
 addFormats(ajv);ajv.addFormat("password",true);ajv.addFormat("int64",true);
 const root="https://onexus.test/contract";

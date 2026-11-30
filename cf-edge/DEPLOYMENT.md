@@ -1,6 +1,8 @@
 # CF 控制面部署
 
-本包版本 `0.1.0-control2.1`，接口唯一契约为包内 `openapi.yaml`。部署前验收云端 CI 的 workerd+D1 与契约检查记录。
+本包版本 `0.1.0-control2.1`，接口唯一契约为包内 `openapi.yaml`。部署前验收云端 CI 的 workerd+D1 与契约检查记录。Worker 公开提供 `GET /openapi.yaml`，由 CI 从仓库根目录唯一正式契约生成；官方 API origin 为 `https://p2p.chenl.ing`。
+
+官方实例将 `REGISTRATION_MODE` 设为 `open`，复用实现内置的注册每 IP 5 次/小时及登录每 IP 60 次/分钟、每 IP+用户名 10 次/分钟限制，供客户端自助创建账号。其余自建实例可自行选用 `closed`、`invite` 或 `open`。
 
 1. 手动创建专用 D1 和可选公开配置 KV，填入 `wrangler.jsonc` 的 `env.control2` 对应资源 ID。全零 ID 为占位，不可用于部署；关闭 D1 read replication，鉴权查询使用 primary。
 2. 将 `PUBLIC_ORIGIN` 设置为实际 HTTPS origin，不含路径或尾斜线，并配置对应 Worker route。`CORS_ORIGINS` 默认为空；跨域 Pages 管理页须填完整 HTTPS origin，多个用逗号分隔。

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { objectId } from "./crypto";
+import { openapiYaml } from "./openapi";
 import { ApiError,fail,json } from "./errors";
 import { dispatch,match } from "./router";
 import { maintain } from "./maintenance";
@@ -23,6 +24,8 @@ export default {
         const requested=(request.headers.get("access-control-request-headers")||"").toLowerCase().split(",").map(x=>x.trim()).filter(Boolean);
         if(!origin||!match(method,url.pathname)||requested.some(x=>!["authorization","content-type","idempotency-key"].includes(x)))fail(403,"FORBIDDEN");
         response=new Response(null,{status:204,headers:{"Access-Control-Allow-Methods":method,"Access-Control-Allow-Headers":"Authorization, Content-Type, Idempotency-Key","Access-Control-Max-Age":"600"}});
+      } else if(request.method==="GET"&&url.pathname==="/openapi.yaml") {
+        response=new Response(openapiYaml,{headers:{"Content-Type":"application/yaml; charset=utf-8"}});
       } else response=await dispatch({env,request,url,requestId,get now(){return Math.floor(Date.now()/1000);}});
     } catch(error) {
       const e=error instanceof ApiError?error:new ApiError(500,"INTERNAL_ERROR","服务内部错误。");

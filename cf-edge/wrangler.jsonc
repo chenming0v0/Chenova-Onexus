@@ -9,8 +9,8 @@
     "control2": {
       "name": "onexus-control2",
       "vars": {
-        "PUBLIC_ORIGIN": "https://onexus.example.com",
-        "REGISTRATION_MODE": "closed",
+        "PUBLIC_ORIGIN": "https://p2p.chenl.ing",
+        "REGISTRATION_MODE": "open",
         "CORS_ORIGINS": "",
         "DEPLOYMENT_MODE": "public"
       },
