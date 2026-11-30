@@ -284,7 +284,9 @@ pub async fn publish(
         if address.len() > 45 {
             return Err(ApiError::invalid());
         }
-        let address = address.parse::<std::net::IpAddr>().map_err(|_| ApiError::invalid())?;
+        let address = address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| ApiError::invalid())?;
         if kind == "relay"
             && !matches!(address, std::net::IpAddr::V4(ip) if super::super::relay::policy::public_v4(ip))
         {

@@ -185,8 +185,7 @@ impl RelayAddressGenerator for Generator {
             Quotas::reserve(&runtime.quotas, &grant.device, &grant.account).ok_or_else(fail)?;
         let mut selected = None;
         for port in runtime.config.min_port..=runtime.config.max_port {
-            if let Ok(sock) = udp::bind(SocketAddr::new(runtime.config.bind.ip(), port))
-            {
+            if let Ok(sock) = udp::bind(SocketAddr::new(runtime.config.bind.ip(), port)) {
                 selected = Some(sock);
                 break;
             }

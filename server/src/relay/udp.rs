@@ -18,13 +18,7 @@ fn set_dont_fragment(socket: &std::net::UdpSocket) -> io::Result<()> {
     const IP_PMTUDISC_DO: i32 = 2;
 
     unsafe extern "C" {
-        fn setsockopt(
-            fd: i32,
-            level: i32,
-            option: i32,
-            value: *const c_void,
-            length: u32,
-        ) -> i32;
+        fn setsockopt(fd: i32, level: i32, option: i32, value: *const c_void, length: u32) -> i32;
         fn getsockopt(
             fd: i32,
             level: i32,
@@ -84,13 +78,8 @@ fn set_dont_fragment(socket: &std::net::UdpSocket) -> io::Result<()> {
 
     #[link(name = "Ws2_32")]
     unsafe extern "system" {
-        fn setsockopt(
-            socket: usize,
-            level: i32,
-            option: i32,
-            value: *const i8,
-            length: i32,
-        ) -> i32;
+        fn setsockopt(socket: usize, level: i32, option: i32, value: *const i8, length: i32)
+        -> i32;
         fn getsockopt(
             socket: usize,
             level: i32,
