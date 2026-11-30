@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -53,7 +54,12 @@ def static(spec_path):
     db.close()
     workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
     assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
-    print(json.dumps({"static": "passed", "operations": 27, "sql_statements": queries, "source_files": len(files)}))
+    from package_mode_fixture import check as check_package_mode_fixture
+    package_mode_fixture = check_package_mode_fixture(
+        ensure_linux_executable, verify_linux_archive_modes, verify_package
+    )
+    print(json.dumps({"static": "passed", "operations": 27, "sql_statements": queries,
+                      "source_files": len(files), "package_mode_fixture": package_mode_fixture}))
 
 
 def runtime(binaries):
@@ -92,6 +98,29 @@ def runtime(binaries):
         finally:
             harness.close()
 
+def ensure_linux_executable(path):
+    """在 POSIX 发布 staging 中按可读位补齐对应执行位。"""
+    assert os.name == "posix", "Linux 发布包必须在 POSIX runner 上设置执行权限"
+    mode = stat.S_IMODE(path.stat().st_mode)
+    execute_bits = ((mode & 0o444) >> 2) | 0o100
+    os.chmod(path, mode | execute_bits)
+    updated = stat.S_IMODE(path.stat().st_mode)
+    assert updated & 0o111, f"Linux staging 文件缺少执行权限: {path.name} mode={updated:#06o}"
+    return updated
+
+
+def verify_linux_archive_modes(archive_path):
+    with tarfile.open(archive_path) as tar:
+        members = tar.getmembers()
+        modes = {}
+        for binary in ("onexus-server", "onexus-setup"):
+            matches = [member for member in members if Path(member.name).name == binary]
+            assert len(matches) == 1, f"Linux 归档二进制成员数量异常: {binary} count={len(matches)}"
+            mode = stat.S_IMODE(matches[0].mode)
+            modes[binary] = mode
+            assert mode & 0o111, f"Linux 归档执行权限丢失: {binary} mode={mode:#06o}"
+    return modes
+
 
 def package(binaries, target):
     if os.environ.get("CI") != "true":
@@ -106,7 +135,14 @@ def package(binaries, target):
     for binary in ("onexus-server", "onexus-setup"):
         source = Path(binaries) / (binary + suffix)
         assert source.is_file() and source.stat().st_size > 10000, "可执行文件缺失或大小异常"
+        source_mode = stat.S_IMODE(source.stat().st_mode) if "linux" in target else None
         shutil.copy2(source, stage)
+        if "linux" in target:
+            staged_path = stage / source.name
+            staged_before = stat.S_IMODE(staged_path.stat().st_mode)
+            staged_mode = ensure_linux_executable(staged_path)
+            print(f"Linux package mode {binary}: source={source_mode:#06o} "
+                  f"staged_before={staged_before:#06o} staged={staged_mode:#06o}")
     for item in ("openapi.yaml", "webui", "LICENSE", "LICENSES", "README.md", "CHANGELOG.md", "Cargo.lock"):
         source = ROOT / item
         assert source.exists(), f"交付文件缺失: {item}"
@@ -118,8 +154,8 @@ def package(binaries, target):
     shutil.copy2(dist / "verification.json", stage)
     shutil.copy2(dist / "webui-verification.json", stage)
     if "linux" in target:
-        for name in ("relay-verification.json", "setup-verification.json"):
-            shutil.copy2(dist / name, stage)
+        for report_name in ("relay-verification.json", "setup-verification.json"):
+            shutil.copy2(dist / report_name, stage)
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     inventory = [{key: package.get(key) for key in ("name", "version", "license", "repository", "source")} for package in metadata["packages"]]
     (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -190,8 +226,8 @@ def package(binaries, target):
     else:
         packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
     if fmt == "gztar":
-        with tarfile.open(packed) as tar:
-            assert any(member.name.endswith("onexus-server") and member.mode & 0o111 for member in tar.getmembers()), "Linux 服务执行权限丢失"
+        archive_modes = verify_linux_archive_modes(packed)
+        print("Linux archive modes: " + json.dumps(archive_modes, sort_keys=True))
     verify_sums(stage)
     verify_package(packed, prefix=name + "/")
     upload = dist / "release-upload"
