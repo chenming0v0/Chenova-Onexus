@@ -106,15 +106,21 @@ impl Conn for Listener {
                     single.transaction_id = message.transaction_id;
                     single.add(ATTR_XOR_PEER_ADDRESS, &attr.value);
                     let mut peer = PeerAddress::default();
-                    if peer.get_from(&single).is_err()
-                        || !policy::public_peer(peer.ip)
-                        || peer.port == 0
+                    if peer.get_from(&single).is_err() || !policy::public_peer(peer.ip) {
+                        allowed = false;
+                        break;
+                    }
+                    // CreatePermission 按 IP 生效，标准客户端刷新权限时端口为 0。
+                    if peer.port == 0
+                        && !(message.typ.method == METHOD_CREATE_PERMISSION
+                            && message.typ.class == CLASS_REQUEST)
                     {
                         allowed = false;
                         break;
                     }
                     // 允许同机另一分配地址，禁止利用中继访问本机非中继UDP服务。
-                    if peer.ip == IpAddr::V4(runtime.config.public_ip)
+                    if peer.port != 0
+                        && peer.ip == IpAddr::V4(runtime.config.public_ip)
                         && !(runtime.config.min_port..=runtime.config.max_port).contains(&peer.port)
                     {
                         allowed = false;
