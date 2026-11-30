@@ -252,7 +252,11 @@ impl Runtime {
             }
         }
         if !removed.is_empty() {
-            eprintln!("relay reconcile 移除 {} 个分配（{}）", removed.len(), crypto::now());
+            eprintln!(
+                "relay reconcile 移除 {} 个分配（{}）",
+                removed.len(),
+                crypto::now()
+            );
         }
         self.remove(removed).await;
     }
