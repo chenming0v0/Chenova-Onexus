@@ -18,14 +18,14 @@
         {
           "binding": "DB",
           "database_name": "onexus-control2",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "6bed0f61-56ac-4044-b591-a7c0a13a082e",
           "migrations_dir": "migrations"
         }
       ],
       "kv_namespaces": [
         {
           "binding": "PUBLIC_CONFIG",
-          "id": "00000000000000000000000000000000"
+          "id": "6a4718860a534e02b20017cb28fe3b4d"
         }
       ],
       "triggers": {
