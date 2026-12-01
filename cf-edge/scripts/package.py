@@ -26,6 +26,7 @@ def package():
     for name in ("package.json", "package-lock.json", "wrangler.jsonc", "DEPLOYMENT.md", "NOTICE"):
         shutil.copy2(CF / name, stage / name)
     shutil.copy2(ROOT / "openapi.yaml", stage / "openapi.yaml")
+    shutil.copy2(ROOT / "server/src/punch/DEPLOYMENT.md", stage / "PUNCH.md")
     shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
     shutil.copytree(ROOT / "LICENSES", stage / "LICENSES")
     config = json.loads((stage / "wrangler.jsonc").read_text(encoding="utf-8"))
@@ -37,7 +38,9 @@ def package():
         sources += [p for p in directory.rglob("*") if p.is_file() and not any(part in {"__pycache__", "generated", ".gitkeep"} for part in p.parts)]
     sources += [CF / name for name in ("package.json", "package-lock.json", "tsconfig.json", "vitest.config.ts", "wrangler.jsonc", "redocly.yaml", "DEPLOYMENT.md", "NOTICE")]
     # smoke 的 CI 适配入口也随源码保存，测试重建不缺文件。
-    sources += [ROOT / "tests/shared_contract.py", ROOT / "tests/harness.py", ROOT / "tests/requirements.txt"]
+    sources += [ROOT / "tests/shared_contract.py", ROOT / "tests/harness.py", ROOT / "tests/requirements.txt",
+                ROOT / "scripts/punch_fixture.py", ROOT / "tests/fixtures/punch.json",
+                ROOT / "server/src/punch/DEPLOYMENT.md"]
     for path in sources:
         assert not any(part in {".env", ".dev.vars", ".wrangler"} or part.startswith((".env.", ".dev.vars.")) for part in path.parts), "源码包含部署秘密文件"
     with tarfile.open(stage / "corresponding-source.tar.gz", "w:gz") as archive:

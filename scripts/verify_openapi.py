@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 import yaml
+from punch_fixture import verify as verify_punch_fixture, vectors as punch_vectors
 
 ROOT = Path(__file__).resolve().parents[1]
 class UniqueLoader(yaml.SafeLoader):
@@ -137,6 +138,7 @@ def main():
     verify_media_lease(spec)
     verify_relay(spec)
     verify_punch(spec)
+    verify_punch_fixture(spec)
     operations = {}
     for path, methods in spec["paths"].items():
         assert path.startswith("/v0/")
@@ -165,8 +167,14 @@ def main():
     ui_ops = "// SPDX-License-Identifier: AGPL-3.0-only\n// 从 openapi.yaml 生成；用 verify_openapi.py --sync 更新。\nexport const operations = " + json.dumps(operations, ensure_ascii=False, indent=2) + ";\n"
     derived = {ROOT / "cf-edge/src/contract.json": projection, ROOT / "webui/operations.js": ui_ops,
                ROOT / "webui/openapi.yaml": (ROOT / "openapi.yaml").read_text(encoding="utf-8")}
+    derived[ROOT / "cf-edge/src/openapi.ts"] = (
+        "// SPDX-License-Identifier: AGPL-3.0-only\n// CI 从唯一正式契约生成；勿手动编辑。\n"
+        + "export const openapiYaml=" + json.dumps((ROOT / "openapi.yaml").read_text(encoding="utf-8"), ensure_ascii=False) + ";\n"
+    )
+    derived[ROOT / "tests/fixtures/punch.json"] = json.dumps(punch_vectors(), ensure_ascii=False, indent=2) + "\n"
     for path, content in derived.items():
         if args.sync:
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8", newline="\n")
         else:
             assert path.read_text(encoding="utf-8") == content, f"契约投影未同步: {path}"

@@ -31,8 +31,8 @@ def static(spec_path):
     spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
-                and op["operationId"] not in ("change_password", "issue_punch_grant", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
-    assert len(expected) == 27 and operations() == expected, "27 操作与共享 OpenAPI 不一致"
+                and op["operationId"] not in ("change_password", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
+    assert len(expected) == 28 and operations() == expected, "28 操作与共享 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
     files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
     for path in files:
@@ -58,7 +58,7 @@ def static(spec_path):
     package_mode_fixture = check_package_mode_fixture(
         ensure_linux_executable, verify_linux_archive_modes, verify_package
     )
-    print(json.dumps({"static": "passed", "operations": 27, "sql_statements": queries,
+    print(json.dumps({"static": "passed", "operations": 28, "sql_statements": queries,
                       "source_files": len(files), "package_mode_fixture": package_mode_fixture}))
 
 
@@ -74,12 +74,14 @@ def runtime(binaries):
     import shared_contract
     import grant_migration
     import lease_migration
+    import punch_runtime
     grant_migration.check(ROOT, binaries)
     lease_migration.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries)
     shared_contract.check(ROOT, binaries, "media_grant")
     shared_contract.check(ROOT, binaries, "media_lease")
     shared_contract.check(ROOT, binaries, "relay")
+    punch_runtime.check(ROOT, binaries)
     with tempfile.TemporaryDirectory(prefix="onexus-ci-") as temp:
         harness = Harness(ROOT, binaries, temp)
         try:
@@ -89,12 +91,12 @@ def runtime(binaries):
             certificate_cases.check(harness)
             report = {"result": "passed", "operations": sorted(harness.covered), "https": True,
                       "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
-                      "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True,
+                      "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True, "punch_udp": True,
                       "media_grant_scenario": "cf-edge/scripts/media-grant-scenario.mjs",
                       "media_grant_lifecycle": True, "media_lease_lifecycle": True, "lease_v3_migration": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
             (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
-            print("27操作 HTTPS/证书/过期/越权/并发重试/UDP STUN及关闭中继HTTP合同验证通过；TURN数据面见Linux独立报告。")
+            print("28操作 HTTPS/证书/过期/越权/并发重试/UDP STUN及关闭中继HTTP合同验证通过；TURN数据面见Linux独立报告。")
         finally:
             harness.close()
 

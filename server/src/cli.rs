@@ -217,6 +217,7 @@ async fn initialize_stage(
         relay_registry: Vec::new(),
         punch_bind: None,
         punch_ticket_secret: None,
+        punch_public_endpoints: Vec::new(),
     };
     config.validate()?;
     let mut staged = config.clone();
@@ -230,6 +231,7 @@ async fn initialize_stage(
     Ok(config)
 }
 pub async fn serve(config: Config) -> DeployResult<()> {
+    config.validate()?;
     tls::check_private(Path::new(&config.tls_key))?;
     if let Some(parent) = Path::new(&config.database).parent() {
         tls::check_private(parent)?;
@@ -252,6 +254,13 @@ pub async fn serve(config: Config) -> DeployResult<()> {
     let tls =
         axum_server::tls_rustls::RustlsConfig::from_pem_file(&config.tls_cert, &config.tls_key)
             .await?;
+    let punch_listener = match (config.punch_bind, config.punch_ticket_secret.as_deref()) {
+        (Some(bind), Some(secret)) => {
+            Some(punch::Listener::bind(bind, secret, config.punch_public_endpoints.clone()).await?)
+        }
+        _ => None,
+    };
+    let punch_address = punch_listener.as_ref().map(|p| p.local_addr()).transpose()?;
     let pool = store::open(&config).await?;
     let relay_runtime = match config.relay.as_ref().filter(|r| r.enabled) {
         Some(r) => Some(relay::Runtime::start(r.clone(), &config.database).await?),
@@ -267,14 +276,13 @@ pub async fn serve(config: Config) -> DeployResult<()> {
             }
         })
     });
-    let punch_task = match (config.punch_bind, config.punch_ticket_secret.clone()) {
-        (Some(bind), Some(secret)) => Some(tokio::spawn(async move {
-            if let Err(error) = punch::serve(bind, secret).await {
+    let punch_task = punch_listener.map(|listener| {
+        tokio::spawn(async move {
+            if let Err(error) = listener.serve().await {
                 log::error!("打洞数据面退出: {error}");
             }
-        })),
-        _ => None,
-    };
+        })
+    });
     let app = api::router(pool.clone(), config.clone(), relay_runtime.clone());
     let maintenance_pool = pool.clone();
     let maintenance = tokio::spawn(async move {
@@ -303,7 +311,7 @@ pub async fn serve(config: Config) -> DeployResult<()> {
         } else {
             "关闭"
         },
-        match config.punch_bind {
+        match punch_address {
             Some(bind) => format!("已启用 {bind}"),
             None => "关闭".into(),
         }
@@ -362,13 +370,16 @@ pub async fn check(config: &Config) -> DeployResult<()> {
     lock.try_lock()
         .map_err(|_| "服务正在运行，请停止服务后检查部署端口")?;
     let _https = tokio::net::TcpListener::bind(config.https_bind).await?;
+    // 所有监听同时持有到检查结束，避免逐个释放后漏过相互冲突。
+    let mut listeners = Vec::new();
     if let Some(relay) = config.relay.as_ref().filter(|r| r.enabled) {
-        let _listener = tokio::net::UdpSocket::bind(relay.bind).await?;
-        let _allocation_port =
-            tokio::net::UdpSocket::bind(SocketAddr::new(relay.bind.ip(), relay.min_port)).await?;
+        listeners.push(tokio::net::UdpSocket::bind(relay.bind).await?);
+        listeners.push(
+            tokio::net::UdpSocket::bind(SocketAddr::new(relay.bind.ip(), relay.min_port)).await?,
+        );
     }
     if let Some(bind) = config.punch_bind {
-        let _listener = tokio::net::UdpSocket::bind(bind).await?;
+        listeners.push(tokio::net::UdpSocket::bind(bind).await?);
     }
     credentials(config)?;
     println!("配置、证书、数据库独占锁和本机监听端口检查通过；公网UDP可达性由云端标准客户端验证。");

@@ -942,7 +942,9 @@ paths:
         相同 probe_public_key 的重试返回逐字节相同的票据。票据只授权本设备、本会话、指定 probe 公钥与
         指定的 UDP 服务，永不带中继权限。票据是 HMAC-SHA256 授权令牌，不含任何加密材料；实际打洞使用
         ornova/0.2 的标准 STUN Binding Indication 与 QUIC/TLS 认证。未配置独立 UDP 服务或签名密钥时返回
-        503 PUNCH_UNAVAILABLE。CF 不接收、不转发任何 UDP。
+        503 PUNCH_UNAVAILABLE。按含 USERNAME、四字节填充和 FINGERPRINT 的完整 STUN Binding Request
+        不超过 576 字节选择可容纳的端点子集；返回的 udp_endpoints 与票内 eps 一致。CF 不接收、不转发任何 UDP。
+        当前产品客户端尚未接入携票探测，features.punch 保持 false；stun_endpoints 只公布普通无票 STUN 服务。
       tags:
       - transport
       security:
@@ -3815,7 +3817,7 @@ components:
       properties:
         probe_public_key:
           $ref: '#/components/schemas/PublicKeyBytes'
-      description: 本次探测专用 Ed25519 公钥；私钥仅用于 UDP 探测签名，保留在客户端。
+      description: 本次探测专用 Ed25519 公钥，绑定于授权票据；私钥保留在客户端。UDP 服务校验票据 HMAC，后续会话仍须通过 QUIC/TLS 认证。
       examples:
       - probe_public_key: 11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
     PunchGrant:
@@ -3852,8 +3854,8 @@ components:
       examples:
       - session_id: 1123456789abcdef0123456789abcdef
         device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
-        ticket: p1.eyJ2IjoxfQ.c2lnbmF0dXJl
-        expires_at: 1795910430
+        ticket: p1.eyJkZXYiOiJjYTJhODgwZTUxMjlhOTIwNjgzMmY5MzkwOGM1ZmVlOWFmMzBkYmQxOTA4NTU4Mjc5MWU5MDdmNGE1YzM2ZWE5IiwiZXBzIjpbeyJob3N0Ijoic3R1bi5leGFtcGxlLmludmFsaWQiLCJwb3J0IjozNDc4LCJ0cmFuc3BvcnQiOiJ1ZHAifV0sImV4cCI6MTc5NjEyNjQzMCwicGVlciI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJwcm9iZSI6IjExcVlBWUt4Q3JmVlNfN1R5V1FIT2c3aGN2UGFwaU1scndJYWFQY0hVUm8iLCJzaWQiOiIxMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsInYiOjF9.SDEVikywFZu_1QNCf_HjEkjn9Kz9-GwOJ5qZdgwPFsk
+        expires_at: 1796126430
         udp_endpoints:
         - host: stun.example.invalid
           port: 3478

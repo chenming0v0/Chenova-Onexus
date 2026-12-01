@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use super::Endpoint;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
-use std::net::SocketAddr;
 
 // 与 cf-edge 的 PUNCH_TICKET_SECRET 共用；签名输入是固定的上下文加原始 payload 字节。
 const CONTEXT: &[u8] = b"onexus/punch/v1\0";
@@ -19,14 +19,6 @@ struct Payload {
     probe: String,
     exp: i64,
     eps: Vec<Endpoint>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Endpoint {
-    host: String,
-    port: u16,
-    transport: String,
 }
 
 pub struct Verified {
@@ -47,7 +39,7 @@ pub fn secret(text: &str) -> Option<Vec<u8>> {
 }
 
 // 验签只覆盖票据携带的原始 payload 字节，不做 JSON 重排，因此与签发端逐字节一致。
-pub fn verify(secret: &[u8], ticket: &str, local: SocketAddr, now: i64) -> Option<Verified> {
+pub fn verify(secret: &[u8], ticket: &str, public: &[Endpoint], now: i64) -> Option<Verified> {
     let mut parts = ticket.split('.');
     if parts.next()? != "p1" {
         return None;
@@ -70,12 +62,8 @@ pub fn verify(secret: &[u8], ticket: &str, local: SocketAddr, now: i64) -> Optio
     {
         return None;
     }
-    // 绑定通配地址时无法把本机私有地址与公网 host 比较，只按端口识别；具体地址则精确匹配。
-    let matched = payload.eps.iter().any(|endpoint| {
-        endpoint.transport == "udp"
-            && endpoint.port == local.port()
-            && (local.ip().is_unspecified() || endpoint.host == local.ip().to_string())
-    });
+    // 公开身份由运营方显式配置；DNS、私网监听和端口映射不改变票据目标。
+    let matched = payload.eps.iter().any(|endpoint| public.contains(endpoint));
     if !matched {
         return None;
     }

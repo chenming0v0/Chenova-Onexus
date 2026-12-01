@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod config;
+#[cfg(test)]
+mod config_tests;
 mod stun;
 #[cfg(test)]
 mod tests;
 mod ticket;
 
+pub use config::{Endpoint, validate as validate_config};
 pub use ticket::secret;
 
 use crate::DeployResult;
@@ -26,16 +30,16 @@ struct Bucket {
 
 pub struct Service {
     secret: Vec<u8>,
-    local: SocketAddr,
+    public: Vec<Endpoint>,
     sources: HashMap<IpAddr, Bucket>,
     swept: Instant,
 }
 
 impl Service {
-    pub fn new(secret: Vec<u8>, local: SocketAddr) -> Self {
+    pub fn new(secret: Vec<u8>, public: Vec<Endpoint>) -> Self {
         Self {
             secret,
-            local,
+            public,
             sources: HashMap::new(),
             swept: Instant::now(),
         }
@@ -55,7 +59,7 @@ impl Service {
         }
         let request = stun::Request::parse(packet)?;
         let ticket = std::str::from_utf8(request.username?).ok()?;
-        let verified = ticket::verify(&self.secret, ticket, self.local, crate::crypto::now())?;
+        let verified = ticket::verify(&self.secret, ticket, &self.public, crate::crypto::now())?;
         log::info!("punch 探测通过 sid={}", verified.sid);
         Some(stun::success(request.id, source))
     }
@@ -88,27 +92,43 @@ impl Service {
     }
 }
 
-pub async fn serve(bind: SocketAddr, key: String) -> DeployResult<()> {
-    let secret = secret(&key).ok_or("PUNCH_TICKET_SECRET 必须是至少 32 字节的 base64url")?;
-    let socket = UdpSocket::bind(bind).await?;
-    let local = socket.local_addr()?;
-    let mut service = Service::new(secret, local);
-    println!("打洞数据面已监听 {local}");
-    let mut buffer = [0u8; MAX_PACKET + 1];
-    loop {
-        let (len, source) = tokio::select! {
-            result = socket.recv_from(&mut buffer) => match result {
-                Ok(value) => value,
-                Err(error) if matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused) => continue,
-                Err(error) => return Err(error.into()),
-            },
-            _ = tokio::signal::ctrl_c() => return Ok(()),
-        };
-        match service.handle(&buffer[..len], source) {
-            Some(reply) => {
-                socket.send_to(&reply, source).await?;
+pub struct Listener {
+    socket: UdpSocket,
+    service: Service,
+}
+
+impl Listener {
+    // 返回前完成绑定，调用方只有取得 Listener 后才能宣告打洞已启动。
+    pub async fn bind(bind: SocketAddr, key: &str, public: Vec<Endpoint>) -> DeployResult<Self> {
+        let secret = secret(key).ok_or("PUNCH_TICKET_SECRET 必须是至少 32 字节的 base64url")?;
+        let socket = UdpSocket::bind(bind).await?;
+        Ok(Self {
+            socket,
+            service: Service::new(secret, public),
+        })
+    }
+
+    pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    pub async fn serve(mut self) -> DeployResult<()> {
+        let mut buffer = [0u8; MAX_PACKET + 1];
+        loop {
+            let (len, source) = tokio::select! {
+                result = self.socket.recv_from(&mut buffer) => match result {
+                    Ok(value) => value,
+                    Err(error) if matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused) => continue,
+                    Err(error) => return Err(error.into()),
+                },
+                _ = tokio::signal::ctrl_c() => return Ok(()),
+            };
+            match self.service.handle(&buffer[..len], source) {
+                Some(reply) => {
+                    self.socket.send_to(&reply, source).await?;
+                }
+                None => log::debug!("punch 探测被拒绝 source={source}"),
             }
-            None => log::debug!("punch 探测被拒绝 source={source}"),
         }
     }
 }

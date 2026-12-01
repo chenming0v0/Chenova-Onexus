@@ -104,6 +104,10 @@ def check(h):
     assert h.request("DELETE", media_path + "/lease", token=target["token"])["state"] == "closed"
     h.request("POST", "/v0/auth/logout", token=b, status=204)
     h.request("GET", "/v0/account", token=b, status=401)
+    h.clear_rates()
+    h.request("POST", media_path + "/punch_grants",
+              {"probe_public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+              restored["token"], status=503, code="PUNCH_UNAVAILABLE")
     expected = {op["operationId"] for methods in h.spec["paths"].values() for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")}
-    assert len(expected) == 27 and expected <= h.covered, "27 个操作覆盖不完整"
+    assert len(expected) == 28 and expected <= h.covered, "28 个操作覆盖不完整"
     return a, restored, target

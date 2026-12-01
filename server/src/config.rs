@@ -25,6 +25,8 @@ pub struct Config {
     pub punch_bind: Option<SocketAddr>,
     #[serde(default)]
     pub punch_ticket_secret: Option<String>,
+    #[serde(default)]
+    pub punch_public_endpoints: Vec<crate::punch::Endpoint>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +62,9 @@ impl Config {
         }
         if let Ok(secret) = std::env::var("PUNCH_TICKET_SECRET") {
             value.punch_ticket_secret = Some(secret);
+        }
+        if let Ok(endpoints) = std::env::var("PUNCH_PUBLIC_ENDPOINTS") {
+            value.punch_public_endpoints = serde_json::from_str(&endpoints)?;
         }
         value.validate()?;
         Ok(value)
@@ -98,14 +103,7 @@ impl Config {
         {
             return Err("STUN 端点无效".into());
         }
-        if self.punch_bind.is_some() != self.punch_ticket_secret.is_some() {
-            return Err("punch_bind 与 punch_ticket_secret 必须同时配置".into());
-        }
-        if let Some(secret) = &self.punch_ticket_secret
-            && crate::punch::secret(secret).is_none()
-        {
-            return Err("打洞票据密钥必须是至少 32 字节的 base64url".into());
-        }
+        crate::punch::validate_config(self)?;
         if let Some(relay) = &self.relay {
             relay.validate()?;
         }
