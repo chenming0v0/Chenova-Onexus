@@ -2,9 +2,9 @@
 name: Rust control2
 on:
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
   pull_request:
-    branches: [main2]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,9 +25,9 @@ jobs:
         shell: bash
         run: |
           if [[ "$EVENT" == "pull_request" ]]; then
-            [[ "$HEAD" == "dev2" && "$HEAD_REPO" == "$REPO" ]]
+            [[ "$HEAD" == "dev" && "$HEAD_REPO" == "$REPO" ]]
           else
-            [[ "$REF" == "dev2" || "$REF" == "main2" ]]
+            [[ "$REF" == "dev" || "$REF" == "main" ]]
           fi
   lockfile:
     needs: branch-policy

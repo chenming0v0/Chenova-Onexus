@@ -2,7 +2,7 @@
 name: Official CF smoke control2
 on:
   push:
-    branches: [dev2]
+    branches: [dev]
     paths:
       - .github/workflows/official-smoke-control2.yml
       - cf-edge/scripts/official-smoke.mjs
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   official-smoke:
-    if: github.repository == 'chenming0v0/Chenova-Onexus' && github.ref == 'refs/heads/dev2'
+    if: github.repository == 'chenming0v0/Chenova-Onexus' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

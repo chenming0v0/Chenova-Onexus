@@ -2,7 +2,7 @@
 name: Refresh backend lock control2
 on:
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
     paths:
       - '**/Cargo.toml'
       - 'Cargo.toml'
@@ -21,7 +21,7 @@ jobs:
       - name: Validate branch
         env:
           REF: ${{ github.ref_name }}
-        run: '[[ "$REF" == dev2 || "$REF" == main2 ]]'
+        run: '[[ "$REF" == dev || "$REF" == main ]]'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
