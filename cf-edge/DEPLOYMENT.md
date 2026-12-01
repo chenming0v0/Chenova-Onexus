@@ -9,7 +9,7 @@
 3. 默认 `REGISTRATION_MODE=closed`。设为 `invite` 并预置邀请码摘要后启用邀请注册；只有显式 `open` 才开放注册。`invites` 保存 `SHA256(邀请码 UTF-8)`、Unix 秒 `expires_at`，`consumed_by/consumed_at` 置 NULL。邀请码须由安全随机数生成，至少 16 个字符；一次消费。不要将邀请明文写入仓库或制品。
 4. 云端固定 Node `24.22.3` / npm `11.19.1`，包目录执行 `npm ci`。升级时先暂停旧 Worker 写入，再执行 `npx --no-install wrangler d1 migrations apply DB --env control2 --remote`，`0002_transport_identity.sql` 会清除旧 ornova/0.1 短时会话/事件并保留账号、设备和有效幂等记录，客户端需重开协调会话。再由部署负责人执行 `npx --no-install wrangler deploy --env control2`。交付 CI 仅 dry-run，不执行这两个远程操作。
 5. 可将 `webui/` 原样部署至 Pages。Rust 内嵌须一起提供 `index.html`、`style.css`、`app.js`、`operations.js`、`openapi.yaml`；静态文件不得注入脚本或跨域 Cookie。Pages 的 `_headers` 提供 CSP，Rust 可复用相同响应策略。
-6. 无参数运行 `onexus-setup` 可生成两段部署命令；第二段输出可整体搬迁的CF源码、WebUI及真实资源配置，执行 `bash deploy.sh` 前审查内容。首次资源创建段包含D1、KV和Pages项目，Pages生产分支为main2。命令只在已授权GitHub云端执行。
+6. 无参数运行 `onexus-setup` 可生成两段部署命令；第二段输出可整体搬迁的CF源码、WebUI及真实资源配置，执行 `bash deploy.sh` 前审查内容。首次资源创建段包含D1、KV和Pages项目，Pages生产分支为main。命令只在已授权GitHub云端执行。
 7. 中继注册表由KV的 `relay_registry` 键提供，内容为 `{"items":[]}` 或正式OpenAPI的 `RelayRegistryEntry` 数组。用 `wrangler kv key put relay_registry --path relay-registry.json --binding PUBLIC_CONFIG --env control2 --remote` 发布；条目始终未校验，CF不处理TURN或媒体转发。
 8. 公共配置可在 KV 的 `public` 键设置 JSON `stun_endpoints`，每项遵循正式契约 `UdpEndpoint`。该配置只读，不能改变账号权限或启用 relay。没有此键时返回空列表。
 

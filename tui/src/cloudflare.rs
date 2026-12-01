@@ -38,7 +38,7 @@ pub fn run() -> DeployResult<()> {
     if phase == 0 {
         println!("在已授权的GitHub云端环境中，进入cf-edge目录，执行以下命令：");
         println!(
-            "npm ci\nnpx --no-install wrangler d1 create {}\nnpx --no-install wrangler kv namespace create PUBLIC_CONFIG\nnpx --no-install wrangler pages project create {} --production-branch main2",
+            "npm ci\nnpx --no-install wrangler d1 create {}\nnpx --no-install wrangler kv namespace create PUBLIC_CONFIG\nnpx --no-install wrangler pages project create {} --production-branch main",
             quote(&project),
             quote(&project)
         );
@@ -122,7 +122,7 @@ pub fn run() -> DeployResult<()> {
     tls::private_file(&config, &serde_json::to_vec_pretty(&content)?)?;
     tls::private_file(&dir.join("relay-registry.json"), b"{\"items\":[]}\n")?;
     let commands = format!(
-        "#!/usr/bin/env bash\nset -euo pipefail\n# 在已授权GitHub云端执行；所有路径相对本脚本，可整体搬迁。\ncd \"$(dirname \"$0\")/cf-edge\"\nnpm ci\nnpx --no-install wrangler deploy --config ../wrangler.json --env control2 --dry-run\nnpx --no-install wrangler d1 migrations apply DB --config ../wrangler.json --env control2 --remote\nnpx --no-install wrangler kv key put relay_registry --path ../relay-registry.json --binding PUBLIC_CONFIG --config ../wrangler.json --env control2 --remote\nnpx --no-install wrangler deploy --config ../wrangler.json --env control2\nnpx --no-install wrangler pages deploy ../webui --project-name {} --branch main2\n",
+        "#!/usr/bin/env bash\nset -euo pipefail\n# 在已授权GitHub云端执行；所有路径相对本脚本，可整体搬迁。\ncd \"$(dirname \"$0\")/cf-edge\"\nnpm ci\nnpx --no-install wrangler deploy --config ../wrangler.json --env control2 --dry-run\nnpx --no-install wrangler d1 migrations apply DB --config ../wrangler.json --env control2 --remote\nnpx --no-install wrangler kv key put relay_registry --path ../relay-registry.json --binding PUBLIC_CONFIG --config ../wrangler.json --env control2 --remote\nnpx --no-install wrangler deploy --config ../wrangler.json --env control2\nnpx --no-install wrangler pages deploy ../webui --project-name {} --branch main\n",
         quote(&project)
     );
     tls::private_file(&dir.join("deploy.sh"), commands.as_bytes())?;
