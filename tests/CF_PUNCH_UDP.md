@@ -10,11 +10,11 @@
 4. CF `punch_grants` 返回的原始 ticket 放入标准 STUN Binding Request 的 USERNAME，带四字节 padding、随机 transaction 和正确 FINGERPRINT；从同一个 UDP socket 发往 grant 返回的 endpoint。
 5. Rust 真实监听离线验票。校验响应来源 endpoint、Binding Success、长度、magic cookie、transaction、XOR-MAPPED-ADDRESS 的 IPv4 与端口；只收到任意数据包不能判为成功。
 6. 使用同一张 CF 票据验证错误公开端点、篡改 MAC、篡改 device claim 静默拒绝，然后原票在合法端点恢复成功。等待原票自然到期，确认静默拒绝，再向 CF 申请新票恢复成功。
-7. 第二个 Rust 监听开始时只认可自己的公开端点，拒绝发给它的主端点票据；最终将其测试配置公开身份改成主端点，通过目标设备向 CF 新签发的票据确认该监听可成功验票。整个过程前后 CF 均保持 `features.punch=false`、`features.relay=false`、普通 STUN 端点为空。
+7. 第二个 Rust 监听开始时只认可自己的公开端点，拒绝发给它的主端点票据；最终将其测试配置公开身份改成主端点，通过目标设备向 CF 新签发的票据确认该监听可成功验票。默认场景前后 CF 均保持 `features.punch=false`、`features.relay=false`、普通 STUN 端点为空。
 
 `server/src/api/punch.rs` 当前为 503 stub，签票始终来自 CF。Python 中的 Ed25519 签名只用于设备注册，punch 票据不由 Python 签发。篡改案例保留原 CF MAC 或翻转 MAC 位，不重新签票。过期案例使用真实时钟，不写库修改会话状态。
 
-这是控制面签票到独立 UDP 验票服务的跨实现验收。Oreach/Ornova 携票客户端、QUIC/TLS 与媒体端到端验收仍待后续任务完成，因此完整 punch 能力保持关闭。
+这是控制面签票到独立 UDP 验票服务的跨实现验收。正式实例的 punch 能力继续关闭；Oreach/Ornova 携票客户端、QUIC/TLS 与媒体端到端验收由对应客户端任务完成。
 
 ## 运行与证据
 
@@ -33,3 +33,23 @@ JSON 包含 run ID/attempt、checkout HEAD、事件 SHA/源 SHA、源码和二�
 Wrangler/workerd 与 Rust 均使用独立进程组。启动、HTTP、UDP、命令和过期等待有界；成功、异常及 SIGTERM 均进入清理，先 TERM、最多等待 5 秒，再 KILL 整个进程组并有界回收。workflow 还有 240 秒场景截止、40 秒清理宽限与 45 分钟 job 上限；清理宽限覆盖三个进程组各最多 10 秒的回收。现有 CF 与 Rust 测试 workflow 保持原有运行方式。
 
 本机可做纯 Python AST、内存报文与 JSON 证据校验；这些检查不能替代此云端真实链路的运行结果。
+
+## 隔离实例的显式 opt-in 回归
+
+默认命令与既有 workflow 继续断言前后 `features.punch=false`。需要验证开启态时，在 GitHub-hosted 环境额外运行以下命令，使用独立证据路径：
+
+```bash
+timeout --signal=TERM --kill-after=40s 240s \
+  python -B tests/cf_punch_udp.py --binaries target/release \
+  --enable-punch --evidence artifacts/cf-punch-udp-optin/evidence.json
+```
+
+`--enable-punch` 只向本次临时 Wrangler `dev --local` 命令加入 `--var PUNCH_ENABLED:true`，真实 Worker 读取该 binding。端点和共享随机密钥仍由原隔离运行设施配置，D1 迁移和 Rust 命令保持原调用。capabilities 的开启断言取自实际 HTTPS 响应，签票、UDP 正反向对照和清理沿用全部原场景。`runtime_start.punch_opt_in` 记录本次输入，前后能力阶段记录实际响应的 punch 值；默认证据与 opt-in 证据分别留存。
+
+配置矩阵用例为 `cf-edge/test/punch-capabilities.spec.ts`，由现有 `CF control2` workflow 的 `npm run test:runtime` 自动收集。需要定向执行时，先按该 workflow 准备固定依赖并运行 `npm run types`、`npm run contract:compile`、`npm run typecheck`，再在 `cf-edge` 执行：
+
+```bash
+npm run test:runtime -- test/punch-capabilities.spec.ts test/punch.spec.ts test/punch-ticket.spec.ts
+```
+
+这些 workerd 用例通过真实 Worker 路由、D1 和 KV 校验开关、配置优先级、密钥、普通 STUN 隔离及真实签票。仓库部署配置未设置 `PUNCH_ENABLED`；正式实例开启须另行完成客户端云端端到端验收。配置规则见 `cf-edge/DEPLOYMENT.md`。

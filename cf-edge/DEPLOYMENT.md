@@ -20,3 +20,20 @@
 `corresponding-source.tar.gz` 提供本包对应源码；运行依赖为 Workers/Node 标准 API。构建工具具体版本与许可元数据保存在 `package-lock.json` 和对应 npm 包。发布时保留本包许可证、NOTICE 和源码归档。
 
 共享 staging 用例在隔离测试环境执行：先 `npm run contract:compile`，再设置 `ONEXUS_BASE_URL` 后执行 `node scripts/smoke.mjs`。邀请模式还需两个独立的 `ONEXUS_INVITE_1/2`。同一脚本可指向 CF 或 Rust；会创建两个测试账号并在结束时撤销设备及账号会话，账号记录由测试环境负责人管理。
+
+## 打洞能力的显式开启
+
+`features.punch` 默认关闭。仅当 Worker binding `PUNCH_ENABLED` 精确等于字符串 `"true"`，且签票入口实际使用的验票端点和密钥配置有效时，`GET /v0/capabilities` 才返回 `punch:true`。未设置、空字符串、`"false"`、大小写变化或带空格的值均关闭；无效配置返回正常能力响应，其中 `punch:false`。
+
+| 配置 | 规则 |
+|---|---|
+| `PUNCH_ENABLED` | 在隔离云端验收实例显式设置 `"true"`。仓库 `wrangler.jsonc` 未设置，默认与正式实例继续关闭。 |
+| `PUNCH_UDP_ENDPOINTS` | JSON 数组，1–4 个正式契约 `UdpEndpoint`，例如 `[{"host":"203.0.113.10","port":3478,"transport":"udp"}]`。示例地址需替换为验票服务真实地址。非空值优先，JSON/字段无效时不回退 KV。 |
+| KV `public.punch_endpoints` | 仅在 `PUNCH_UDP_ENDPOINTS` 未设置或为空字符串时使用，遵循相同端点规则；缺失、无效或读取失败时关闭。 |
+| `PUNCH_TICKET_SECRET` | Worker secret binding，规范的无填充 base64url，解码后至少 32 字节，与独立 UDP 验票服务共享。只通过部署环境的秘密配置注入。 |
+
+能力声明和 `issuePunchGrant` 共用端点/密钥解析。开关控制客户端发现完整打洞能力；原 `punch_grants` API 继续在会话批准、设备权限、准入期限和有效配置条件下签票，方便默认关闭时独立验收签票到 UDP 的链路。票据格式、签名和 576 字节报文预算沿用已有实现。
+
+KV `public.stun_endpoints` 只用于普通 STUN 发现，不作为验票端点回退；PunchGrant 的 `udp_endpoints` 只来自验票配置。查询能力只做配置校验，不发起 UDP 探测。`relay`、`media`、`e2ee_handshake` 继续为 false。
+
+云端验收方法见 `tests/CF_PUNCH_UDP.md`：默认场景保留关闭断言，额外使用 `--enable-punch` 验证隔离实例的开启态。完成客户端端到端云端验收后，再由部署负责人决定正式实例是否开启。

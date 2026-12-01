@@ -6,6 +6,7 @@ export interface Bindings {
   REGISTRATION_MODE?: string;
   CORS_ORIGINS?: string;
   DEPLOYMENT_MODE?: string;
+  PUNCH_ENABLED?: string;
   PUNCH_UDP_ENDPOINTS?: string;
   PUNCH_TICKET_SECRET?: string;
 }

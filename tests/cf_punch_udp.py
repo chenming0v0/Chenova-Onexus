@@ -15,6 +15,14 @@ from cf_punch_checks import (
 from cf_punch_runtime import Runtime, metadata, probe, require_cloud
 
 
+class PunchOptInRuntime(Runtime):
+    def start(self, args, cwd=None):
+        # 只向隔离 Worker 的真实启动命令传参，迁移和 Rust 命令保持原样。
+        if args[:len(self.wrangler) + 1] == [*self.wrangler, "dev"]:
+            args = [*args, "--var", "PUNCH_ENABLED:true"]
+        return super().start(args, cwd)
+
+
 def enroll(api, owner):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
@@ -47,13 +55,17 @@ def create_session(api, source, target):
     return session
 
 
-def capabilities(api):
+def capabilities(api, punch_enabled=False):
     value = api.call("GET", "/v0/capabilities")
     require(value["implementation"] == "cf_edge", "issuer_is_not_cf_edge")
-    require(value["features"]["punch"] is False, "punch_feature_enabled")
+    if punch_enabled:
+        require(value["features"]["punch"] is True, "punch_feature_not_enabled")
+    else:
+        require(value["features"]["punch"] is False, "punch_feature_enabled")
     require(value["features"]["relay"] is False, "relay_feature_enabled")
     require(value["stun_endpoints"] == [], "punch_leaked_into_plain_stun")
-    return {"implementation": value["implementation"], "punch": False, "relay": False, "stun_endpoints": []}
+    return {"implementation": value["implementation"], "punch": value["features"]["punch"],
+            "relay": False, "stun_endpoints": []}
 
 
 def wait_until(runtime, deadline):
@@ -72,7 +84,7 @@ def issue(api, session, source, peer, public):
     return grant, {**summary, "http_response_sha256": api.last_hash}
 
 
-def scenario(runtime, evidence):
+def scenario(runtime, evidence, *, punch_enabled=False):
     with evidence.stage("runtime_start") as details:
         secret = b64(secrets.token_bytes(32))
         public = {"host": "127.0.0.1", "port": runtime.port(udp=True), "transport": "udp"}
@@ -81,9 +93,9 @@ def scenario(runtime, evidence):
         other = runtime.rust("other", secret, other_public)
         api = runtime.cf(secret, [public], primary["config"]["tls_cert"], primary["config"]["tls_key"])
         details.update(issuer="wrangler_local_workerd", udp_endpoints=[public, other_public],
-                       d1="local_migrations", https_origin=api.origin)
+                       d1="local_migrations", https_origin=api.origin, punch_opt_in=punch_enabled)
     with evidence.stage("capabilities_before") as details:
-        details.update(capabilities(api))
+        details.update(capabilities(api, punch_enabled))
     with evidence.stage("register_devices") as details:
         username, password = "cf_udp_" + secrets.token_hex(8), "ci-" + secrets.token_hex(24)
         api.call("POST", "/v0/auth/register", {"username": username, "password": password}, status=201)
@@ -164,7 +176,7 @@ def scenario(runtime, evidence):
                            advertised_endpoint=public)
     with evidence.stage("capabilities_after") as details:
         runtime.alive()
-        details.update(capabilities(api))
+        details.update(capabilities(api, punch_enabled))
 
 
 def main():
@@ -172,6 +184,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--enable-punch", action="store_true", help="仅在本次隔离云端 Worker 显式开启真实 punch 能力")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     binaries = args.binaries.resolve()
@@ -181,9 +194,10 @@ def main():
         evidence.value.update(provenance)
         details.update(checkout_head=provenance["checkout_head"], runtime_versions=provenance["runtime_versions"])
     with tempfile.TemporaryDirectory(prefix="onexus-cf-punch-") as temp:
-        runtime = Runtime(root, binaries, temp)
+        runtime_type = PunchOptInRuntime if args.enable_punch else Runtime
+        runtime = runtime_type(root, binaries, temp)
         try:
-            scenario(runtime, evidence)
+            scenario(runtime, evidence, punch_enabled=args.enable_punch)
         finally:
             with evidence.stage("cleanup") as details:
                 count = len(runtime.processes)

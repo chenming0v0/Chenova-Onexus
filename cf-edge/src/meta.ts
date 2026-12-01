@@ -3,6 +3,7 @@ import contract from "./contract.json";
 import { batch, instance, sql } from "./db";
 import { registrationMode } from "./auth";
 import { json } from "./errors";
+import { punchEnabled } from "./punch-config";
 import { valid, resolve } from "./validation";
 import type { Context } from "./types";
 export async function health(c:Context) {
@@ -22,6 +23,6 @@ export async function capabilities(c:Context) {
   return json({api_version:"v0",contract_version:"0.1.0-control2.1",server_instance_id:server.instance_id,
     implementation:"cf_edge",deployment_mode:c.env.DEPLOYMENT_MODE==="self_hosted"?"self_hosted":"public",
     registration_mode:registrationMode(c),server_time:c.now,
-    features:{accounts:true,devices:true,signaling_mailbox:true,punch:false,relay:false,admin:false,e2ee_handshake:false,media:false},
+    features:{accounts:true,devices:true,signaling_mailbox:true,punch:await punchEnabled(c),relay:false,admin:false,e2ee_handshake:false,media:false},
     wire_versions:["ornova/0.2"],stun_endpoints:endpoints,limits});
 }
