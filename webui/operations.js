@@ -81,6 +81,10 @@ export const operations = {
     "method": "PUT",
     "path": "/v0/sessions/{session_id}/candidates"
   },
+  "issue_punch_grant": {
+    "method": "POST",
+    "path": "/v0/sessions/{session_id}/punch_grants"
+  },
   "close_session": {
     "method": "POST",
     "path": "/v0/sessions/{session_id}/close"

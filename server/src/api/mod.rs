@@ -6,6 +6,7 @@ mod input;
 mod mailbox;
 mod media_lease;
 mod meta;
+mod punch;
 mod relay;
 mod sessions;
 mod snapshot;
@@ -65,6 +66,11 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
         "PUT",
         "/v0/sessions/{session_id}/candidates",
         "publish_candidates",
+    ),
+    (
+        "POST",
+        "/v0/sessions/{session_id}/punch_grants",
+        "issue_punch_grant",
     ),
     ("POST", "/v0/sessions/{session_id}/close", "close_session"),
     (
@@ -436,6 +442,7 @@ async fn dispatch(
         "get_relay_credentials" => relay::credentials(db, relay_runtime, p, id, body, now).await?,
         "revoke_relay_credentials" => relay::revoke(db, relay_runtime, p, id).await?,
         "publish_candidates" => sessions::publish(db, p, id, body, now).await?,
+        "issue_punch_grant" => return punch::issue(p, body).await.map(|value| (503, value)),
         _ => return Err(ApiError::missing()),
     };
     Ok((200, value))

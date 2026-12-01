@@ -2,7 +2,7 @@
 use crate::{
     DeployResult, api,
     config::{Config, origin},
-    crypto, dataplane, relay, store, tls,
+    crypto, dataplane, punch, relay, store, tls,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use std::{
@@ -215,6 +215,8 @@ async fn initialize_stage(
             .unwrap_or_default(),
         relay,
         relay_registry: Vec::new(),
+        punch_bind: None,
+        punch_ticket_secret: None,
     };
     config.validate()?;
     let mut staged = config.clone();
@@ -265,6 +267,14 @@ pub async fn serve(config: Config) -> DeployResult<()> {
             }
         })
     });
+    let punch_task = match (config.punch_bind, config.punch_ticket_secret.clone()) {
+        (Some(bind), Some(secret)) => Some(tokio::spawn(async move {
+            if let Err(error) = punch::serve(bind, secret).await {
+                log::error!("打洞数据面退出: {error}");
+            }
+        })),
+        _ => None,
+    };
     let app = api::router(pool.clone(), config.clone(), relay_runtime.clone());
     let maintenance_pool = pool.clone();
     let maintenance = tokio::spawn(async move {
@@ -286,12 +296,16 @@ pub async fn serve(config: Config) -> DeployResult<()> {
         signal_handle.graceful_shutdown(Some(Duration::from_secs(5)));
     });
     println!(
-        "HTTPS 控制面已启动: {}；TURN: {}",
+        "HTTPS 控制面已启动: {}；TURN: {}；打洞: {}",
         config.https_origin,
         if relay_runtime.is_some() {
             "已启用"
         } else {
             "关闭"
+        },
+        match config.punch_bind {
+            Some(bind) => format!("已启用 {bind}"),
+            None => "关闭".into(),
         }
     );
     let mut server = axum_server::bind_rustls(config.https_bind, tls)
@@ -312,6 +326,10 @@ pub async fn serve(config: Config) -> DeployResult<()> {
         .await;
     maintenance.abort();
     signal.abort();
+    if let Some(task) = punch_task {
+        task.abort();
+        let _ = task.await;
+    }
     if let Some(task) = relay_task {
         task.abort();
         let _ = task.await;
@@ -348,6 +366,9 @@ pub async fn check(config: &Config) -> DeployResult<()> {
         let _listener = tokio::net::UdpSocket::bind(relay.bind).await?;
         let _allocation_port =
             tokio::net::UdpSocket::bind(SocketAddr::new(relay.bind.ip(), relay.min_port)).await?;
+    }
+    if let Some(bind) = config.punch_bind {
+        let _listener = tokio::net::UdpSocket::bind(bind).await?;
     }
     credentials(config)?;
     println!("配置、证书、数据库独占锁和本机监听端口检查通过；公网UDP可达性由云端标准客户端验证。");

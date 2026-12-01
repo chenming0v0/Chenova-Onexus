@@ -21,6 +21,10 @@ pub struct Config {
     pub relay: Option<crate::relay::config::RelayConfig>,
     #[serde(default)]
     pub relay_registry: Vec<crate::relay::config::RegistryEntry>,
+    #[serde(default)]
+    pub punch_bind: Option<SocketAddr>,
+    #[serde(default)]
+    pub punch_ticket_secret: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,7 +53,14 @@ pub fn origin(text: &str) -> DeployResult<String> {
 }
 impl Config {
     pub fn load(path: &Path) -> DeployResult<Self> {
-        let value: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        let mut value: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        // 容器部署习惯用环境变量注入打洞参数；未设置时沿用配置文件。
+        if let Ok(bind) = std::env::var("PUNCH_BIND") {
+            value.punch_bind = Some(bind.parse()?);
+        }
+        if let Ok(secret) = std::env::var("PUNCH_TICKET_SECRET") {
+            value.punch_ticket_secret = Some(secret);
+        }
         value.validate()?;
         Ok(value)
     }
@@ -86,6 +97,14 @@ impl Config {
             })
         {
             return Err("STUN 端点无效".into());
+        }
+        if self.punch_bind.is_some() != self.punch_ticket_secret.is_some() {
+            return Err("punch_bind 与 punch_ticket_secret 必须同时配置".into());
+        }
+        if let Some(secret) = &self.punch_ticket_secret
+            && crate::punch::secret(secret).is_none()
+        {
+            return Err("打洞票据密钥必须是至少 32 字节的 base64url".into());
         }
         if let Some(relay) = &self.relay {
             relay.validate()?;

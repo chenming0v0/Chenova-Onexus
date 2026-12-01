@@ -4,6 +4,7 @@ import { challenge,registerDevice,listDevices,getDevice,updateDevice,revokeDevic
 import { createSession,listSessions,getSession,decision,closeSession } from "./sessions";
 import { renewSessionLease,revokeSessionLease } from "./media-lease";
 import { publishCandidates } from "./candidates";
+import { issuePunchGrant } from "./punch";
 import { mailbox } from "./mailbox";
 import { relayConfig,relayRegistry,relayCredentials,revokeRelayCredentials } from "./relay";
 import { health,capabilities } from "./meta";
@@ -39,6 +40,7 @@ export const routes:Route[]=[
   {method:"PUT",path:"/v0/sessions/{session_id}/candidates",operationId:"publish_candidates",roles:["device"],handler:publishCandidates},
   {method:"PUT",path:"/v0/sessions/{session_id}/lease",operationId:"renew_session_lease",roles:["device"],handler:renewSessionLease},
   {method:"DELETE",path:"/v0/sessions/{session_id}/lease",operationId:"revoke_session_lease",roles:["device"],handler:revokeSessionLease},
+  {method:"POST",path:"/v0/sessions/{session_id}/punch_grants",operationId:"issue_punch_grant",roles:["device"],handler:issuePunchGrant},
   {method:"POST",path:"/v0/sessions/{session_id}/close",operationId:"close_session",roles:["device"],handler:closeSession}
 ];
 export function match(method:string,path:string) {
