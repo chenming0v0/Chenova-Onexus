@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: CF to Rust UDP control2
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+jobs:
+  cf-punch-udp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: 检查云端环境与分支来源
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if [[ "$EVENT" == pull_request ]]; then
+            [[ "$HEAD" == dev && "$HEAD_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == dev || "$REF" == main ]]
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装既有锁文件固定的测试运行时
+        run: |
+          npm install --global npm@11.19.1
+          npm ci --prefix cf-edge
+          python -m pip install -r tests/requirements.txt
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: 构建同一 checkout 的 Rust 服务
+        run: |
+          cargo +1.100.1 build --locked --release --workspace
+          git diff --exit-code -- Cargo.lock cf-edge/package-lock.json
+      - name: 真实 CF HTTPS 签票与 Rust UDP 验票
+        id: integration
+        env:
+          CF_PUNCH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          timeout --signal=TERM --kill-after=40s 240s \
+            python -B tests/cf_punch_udp.py --binaries target/release \
+            --evidence artifacts/cf-punch-udp/evidence.json
+      - name: 保存同 run 的去敏阶段证据
+        if: ${{ always() && (steps.integration.outcome == 'success' || steps.integration.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: onexus-cf-punch-udp-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/cf-punch-udp/evidence.json
+          if-no-files-found: error
+          retention-days: 14
