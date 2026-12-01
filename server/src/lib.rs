@@ -5,6 +5,7 @@ pub mod config;
 pub mod crypto;
 pub mod dataplane;
 pub mod error;
+pub mod punch;
 pub mod relay;
 pub mod store;
 pub mod tls;

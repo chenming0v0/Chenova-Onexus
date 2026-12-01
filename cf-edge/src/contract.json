@@ -1249,6 +1249,78 @@
         }
       }
     },
+    "/v0/sessions/{session_id}/punch_grants": {
+      "post": {
+        "operationId": "issue_punch_grant",
+        "tags": [
+          "transport"
+        ],
+        "security": [
+          {
+            "device_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "optional",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "punch",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PunchGrantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PunchGrantResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
     "/v0/sessions/{session_id}/close": {
       "post": {
         "operationId": "close_session",
@@ -1939,6 +2011,23 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "PunchGrantResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PunchGrant"
             }
           }
         }
@@ -3854,6 +3943,58 @@
           "revoked": {
             "type": "boolean",
             "const": true
+          }
+        }
+      },
+      "PunchGrantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "probe_public_key"
+        ],
+        "properties": {
+          "probe_public_key": {
+            "$ref": "#/components/schemas/PublicKeyBytes"
+          }
+        }
+      },
+      "PunchGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "device_id",
+          "ticket",
+          "expires_at",
+          "udp_endpoints",
+          "relay_allowed"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "device_id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "ticket": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 2048
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "udp_endpoints": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/UdpEndpoint"
+            }
+          },
+          "relay_allowed": {
+            "type": "boolean",
+            "const": false
           }
         }
       }

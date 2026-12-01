@@ -107,6 +107,26 @@ def verify_relay(spec):
         assert "422" in operation["responses"]
 
 
+def verify_punch(spec):
+    schemas = spec["components"]["schemas"]
+    assert schemas["Limits"]["properties"]["punch_ticket_ttl_seconds"]["const"] == 30
+    grant = schemas["PunchGrant"]
+    assert grant["additionalProperties"] is False
+    assert grant["properties"]["relay_allowed"]["const"] is False
+    assert grant["properties"]["udp_endpoints"]["minItems"] == 1
+    assert grant["properties"]["udp_endpoints"]["maxItems"] == 4
+    request = schemas["PunchGrantRequest"]
+    assert request["required"] == ["probe_public_key"]
+    assert set(request["properties"]) == {"probe_public_key"}
+    assert request["additionalProperties"] is False
+    operation = spec["paths"]["/v0/sessions/{session_id}/punch_grants"]["post"]
+    assert operation["security"] == [{"device_bearer": []}]
+    assert operation["x-capability"] == "punch"
+    assert operation["x-implementation-status"] == "implemented"
+    assert "503" in operation["responses"]
+    assert operation["requestBody"]["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/PunchGrantRequest"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
@@ -116,16 +136,17 @@ def main():
     verify_grants(spec)
     verify_media_lease(spec)
     verify_relay(spec)
+    verify_punch(spec)
     operations = {}
     for path, methods in spec["paths"].items():
         assert path.startswith("/v0/")
-        assert not any(part in path for part in ("/password", "/admin/", "/punch_grants", "/relay_allocations"))
+        assert not any(part in path for part in ("/password", "/admin/", "/relay_allocations"))
         for method, op in methods.items():
             assert op["x-implementation-status"] == "implemented"
             assert op["operationId"] not in operations
             assert "security" in op and "responses" in op
             operations[op["operationId"]] = {"method": method.upper(), "path": path}
-    assert len(operations) == 27
+    assert len(operations) == 28
     for value in walk(spec):
         if not isinstance(value, dict):
             continue
@@ -153,7 +174,7 @@ def main():
         assert b"\r" not in path.read_bytes(), f"行尾必须为 LF: {path}"
     js = (ROOT / "webui/app.js").read_text(encoding="utf-8")
     assert not any(x in js for x in ("innerHTML", "localStorage", "sessionStorage"))
-    print("OpenAPI 静态检查通过：21 路径 / 27 操作，引用、路由、派生文件和 Web UI 同步。")
+    print("OpenAPI 静态检查通过：22 路径 / 28 操作，引用、路由、派生文件和 Web UI 同步。")
 
 if __name__ == "__main__":
     main()
