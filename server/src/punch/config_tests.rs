@@ -48,7 +48,12 @@ fn turn_listener_and_allocation_conflicts_are_rejected() {
     let mut config = config();
     let public_ip = "11.76.0.1".parse().unwrap();
     config.relay = Some(crate::relay::config::RelayConfig::new(public_ip));
-    for address in ["0.0.0.0:3478", "10.0.0.5:3478", "10.0.0.5:49152", "[::]:3478"] {
+    for address in [
+        "0.0.0.0:3478",
+        "10.0.0.5:3478",
+        "10.0.0.5:49152",
+        "[::]:3478",
+    ] {
         config.punch_bind = Some(address.parse().unwrap());
         assert!(config.validate().is_err());
     }
@@ -63,7 +68,11 @@ fn turn_listener_and_allocation_conflicts_are_rejected() {
 fn legacy_disabled_configuration_still_loads() {
     let mut value = serde_json::to_value(config()).unwrap();
     let object = value.as_object_mut().unwrap();
-    for field in ["punch_bind", "punch_ticket_secret", "punch_public_endpoints"] {
+    for field in [
+        "punch_bind",
+        "punch_ticket_secret",
+        "punch_public_endpoints",
+    ] {
         object.remove(field);
     }
     let config: Config = serde_json::from_value(value).unwrap();

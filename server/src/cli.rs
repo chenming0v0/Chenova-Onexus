@@ -260,7 +260,10 @@ pub async fn serve(config: Config) -> DeployResult<()> {
         }
         _ => None,
     };
-    let punch_address = punch_listener.as_ref().map(|p| p.local_addr()).transpose()?;
+    let punch_address = punch_listener
+        .as_ref()
+        .map(|p| p.local_addr())
+        .transpose()?;
     let pool = store::open(&config).await?;
     let relay_runtime = match config.relay.as_ref().filter(|r| r.enabled) {
         Some(r) => Some(relay::Runtime::start(r.clone(), &config.database).await?),

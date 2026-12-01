@@ -15,7 +15,9 @@ pub fn validate(config: &Config) -> DeployResult<()> {
     let enabled = config.punch_bind.is_some();
     let has_public = !config.punch_public_endpoints.is_empty();
     if enabled != config.punch_ticket_secret.is_some() || enabled != has_public {
-        return Err("punch_bind、punch_ticket_secret 与非空 punch_public_endpoints 必须同时配置".into());
+        return Err(
+            "punch_bind、punch_ticket_secret 与非空 punch_public_endpoints 必须同时配置".into(),
+        );
     }
     if let Some(secret) = &config.punch_ticket_secret
         && super::secret(secret).is_none()

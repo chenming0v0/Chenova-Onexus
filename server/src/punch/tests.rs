@@ -232,7 +232,10 @@ fn shared_cf_vectors_verify_with_fingerprint() {
         let public: Vec<Endpoint> = serde_json::from_value(vector["endpoints"].clone()).unwrap();
         assert!(ticket::verify(&secret(), token, &public, now).is_some());
         let packet = crate::crypto::unhex(vector["packet_hex"].as_str().unwrap()).unwrap();
-        assert_eq!(packet.len(), vector["packet_bytes"].as_u64().unwrap() as usize);
+        assert_eq!(
+            packet.len(),
+            vector["packet_bytes"].as_u64().unwrap() as usize
+        );
         assert!(packet.len() <= MAX_PACKET);
         let parsed = stun::Request::parse(&packet).unwrap();
         assert_eq!(parsed.username.unwrap(), token.as_bytes());
