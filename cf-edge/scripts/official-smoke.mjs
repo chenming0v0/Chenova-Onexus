@@ -125,13 +125,18 @@ try {
   const capabilities = await call("GET", "/v0/capabilities", undefined, undefined, undefined, 200);
   assert.equal(capabilities.registration_mode, "open");
   assert.equal(capabilities.deployment_mode, "public");
+  assert.equal(capabilities.features.punch, false, "official control plane punch capability must remain disabled");
+  assert.equal(capabilities.features.relay, false, "official control plane relay capability must remain disabled");
   const publicContract = await fetch(new URL("/openapi.yaml", origin), {
     redirect: "error", signal: AbortSignal.timeout(15000),
   });
   assert.equal(publicContract.status, 200, "public OpenAPI status");
   assert.match(publicContract.headers.get("content-type") || "", /application\/yaml/i, "public OpenAPI MIME");
-  assert.equal(Buffer.compare(Buffer.from(await publicContract.arrayBuffer()), contractBytes), 0,
+  const publicContractBytes = Buffer.from(await publicContract.arrayBuffer());
+  assert.equal(Buffer.compare(publicContractBytes, contractBytes), 0,
     "public OpenAPI must exactly match the checked-out contract");
+  const publicContractSha256 = bytesToHex(await crypto.subtle.digest("SHA-256", publicContractBytes));
+  console.log(`官方公开契约 SHA-256: ${publicContractSha256}；punch=false；relay=false。`);
 
   // 凭据只在本次 GitHub-hosted 进程内生成和使用，不写入输出或制品。
   const username = `official_smoke_${randomId().slice(0, 17)}`;
