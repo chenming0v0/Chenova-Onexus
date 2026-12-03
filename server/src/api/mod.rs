@@ -87,6 +87,7 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
 #[derive(Clone)]
 pub struct App {
     pub pool: SqlitePool,
+    pub persistence: Option<Arc<crate::d1::Persistence>>,
     pub config: Arc<Config>,
     pub requests: Arc<Semaphore>,
     pub relay: Option<Arc<crate::relay::Runtime>>,
@@ -96,7 +97,16 @@ pub fn router(
     config: Config,
     relay: Option<Arc<crate::relay::Runtime>>,
 ) -> Router {
+    router_with_persistence(pool, config, relay, None)
+}
+pub fn router_with_persistence(
+    pool: SqlitePool,
+    config: Config,
+    relay: Option<Arc<crate::relay::Runtime>>,
+    persistence: Option<Arc<crate::d1::Persistence>>,
+) -> Router {
     Router::new().fallback(handle).with_state(App {
+        persistence,
         pool,
         relay,
         config: Arc::new(config),
@@ -291,11 +301,14 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         Value::Null
     };
     let mut tx = app.pool.begin().await?;
+    if app.persistence.as_ref().is_some_and(|p| !p.healthy()) {
+        return Err(ApiError::new(503, "STORE_UNAVAILABLE"));
+    }
     let now = crypto::now();
     store::maintain(&mut tx, now).await?;
     // 所有请求先按实际 socket IP 限频；不信任客户端伪造的转发头。
     if let Err(error) = store::rate(&mut tx, &format!("ip:{}", peer.ip()), 120, 60, now).await {
-        tx.commit().await?;
+        crate::d1::commit(tx, app.persistence.as_deref()).await?;
         return Err(error);
     }
     let public = [
@@ -313,7 +326,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         match auth::authenticate(&mut tx, &parts.headers, now).await {
             Ok(p) => Some(p),
             Err(e) => {
-                tx.commit().await?;
+                crate::d1::commit(tx, app.persistence.as_deref()).await?;
                 return Err(e);
             }
         }
@@ -328,7 +341,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
     )
     .await
     {
-        tx.commit().await?;
+        crate::d1::commit(tx, app.persistence.as_deref()).await?;
         return Err(error);
     }
     // 失败业务回滚到保存点，保留限频计数和到期清理，避免错密码无限尝试。
@@ -352,7 +365,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
             .await?;
     }
     sqlx::query("RELEASE business").execute(&mut *tx).await?;
-    tx.commit().await?;
+    crate::d1::commit(tx, app.persistence.as_deref()).await?;
     if let Some(relay) = &app.relay {
         relay.reconcile().await;
     }
@@ -462,6 +475,10 @@ pub async fn bootstrap_account(
     lock.try_lock()
         .map_err(|_| "请先停止正在运行的服务，再设置首次账号")?;
     let pool = store::open(config).await?;
+    let persistence = match &config.d1 {
+        Some(d1) => Some(crate::d1::Persistence::start(&pool, d1, &config.invite_hashes).await?),
+        None => None,
+    };
     let mut tx = pool.begin().await?;
     let body = json!({"username":username,"password":password});
     let name = input::username(&body)?;
@@ -487,7 +504,7 @@ pub async fn bootstrap_account(
             return Err("已有账号，凭据核验失败；未修改账号或密码".into());
         }
     }
-    tx.commit().await?;
+    crate::d1::commit(tx, persistence.as_deref()).await?;
     pool.close().await;
     Ok(())
 }

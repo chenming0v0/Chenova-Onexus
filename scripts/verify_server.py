@@ -47,6 +47,10 @@ def static(spec_path):
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
     assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+    db.executescript((ROOT / "deploy/d1/schema.sql").read_text(encoding="utf-8"))
+    local_source = (ROOT / "server/src/d1/local.rs").read_text(encoding="utf-8")
+    for statement in re.findall(r'query\("(CREATE TABLE[^"\n]+)"\)', local_source):
+        db.execute(statement)
     queries = 0
     for path in (ROOT / "server/src").rglob("*.rs"):
         for query in re.findall(r'(?:query|query_scalar)(?:::[^\n]*?)?\(\s*"([^"\n]*)"', path.read_text(encoding="utf-8")):
@@ -153,6 +157,7 @@ def package(binaries, target):
             shutil.copytree(source, stage / item, ignore=shutil.ignore_patterns("node_modules", ".git", "dist"))
         else:
             shutil.copy2(source, stage / item)
+    shutil.copytree(ROOT / "deploy", stage / "deploy", ignore=shutil.ignore_patterns("secrets", ".env", ".wrangler", "wrangler.jsonc"))
     assert (stage / "webui/index.html").is_file(), "管理页面尚未集成"
     shutil.copy2(dist / "verification.json", stage)
     shutil.copy2(dist / "webui-verification.json", stage)
@@ -167,7 +172,8 @@ def package(binaries, target):
         source_stage.mkdir()
         for item in ("server", "tui", "tests", "scripts", ".github", "webui", "cf-edge", "LICENSES"):
             shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars*", ".env*"))
-        for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore"):
+        shutil.copytree(ROOT / "deploy", source_stage / "deploy", ignore=shutil.ignore_patterns("secrets", ".env", ".wrangler", "wrangler.jsonc"))
+        for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore", "Dockerfile", ".dockerignore"):
             shutil.copy2(ROOT / item, source_stage / item)
         # 独立测试库的官方源码归档按固定摘要下载，只在GitHub云端打包。
         import urllib.request

@@ -3,6 +3,7 @@ pub mod api;
 pub mod cli;
 pub mod config;
 pub mod crypto;
+pub mod d1;
 pub mod dataplane;
 pub mod error;
 pub mod punch;

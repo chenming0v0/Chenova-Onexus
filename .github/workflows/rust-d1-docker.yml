@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Rust D1 Docker
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'server/**'
+      - 'tui/**'
+      - 'Cargo.*'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'deploy/**'
+      - 'tests/docker_smoke.py'
+      - 'scripts/verify_server.py'
+      - '.github/workflows/rust-d1-docker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Validate Rust and persistence behavior
+        run: |
+          python3 -m pip install -r tests/requirements.txt
+          python3 scripts/verify_server.py --static
+          cargo fmt --all -- --check
+          cargo test --locked --workspace
+          cargo clippy --locked --workspace --all-targets
+      - name: Build and verify Docker runtime
+        run: |
+          docker build -t onexus-rust-d1:review .
+          python3 tests/docker_smoke.py onexus-rust-d1:review

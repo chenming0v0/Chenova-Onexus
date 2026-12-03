@@ -33,3 +33,4 @@ webrtc-util.workspace = true
 async-trait.workspace = true
 quinn.workspace = true
 log.workspace = true
+reqwest.workspace = true

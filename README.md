@@ -1,6 +1,8 @@
 # Chenova-Onexus · 辰·枢纽
 
-Onexus 提供 Cloudflare 与 Rust 自建两套控制面。Rust 版包含 HTTPS 账号、设备管理和会话协调，以及标准 TURN/UDP 中继，使用 SQLite 单实例存储；首版版本为 `0.1.0-control2.1`。API 的唯一说明见 [openapi.yaml](openapi.yaml)。Cloudflare 的部署入口位于 [cf-edge](cf-edge/)。
+Onexus 提供 Cloudflare 与 Rust 自建两套控制面。Rust 版包含 HTTPS 账号、设备管理和会话协调，以及标准 TURN/UDP 中继，使用 SQLite 单实例存储；首版版本为 `0.1.0-control2.1`。API 的唯一说明见 [openapi.yaml](openapi.yaml)。Cloudflare Worker 的部署入口位于 [cf-edge](cf-edge/)。
+
+推荐将高频状态通信留在自有服务器的部署方式见 [Rust + D1 + Docker](deploy/README.md)：Rust 承担 API、心跳和会话协调，D1 保存长期数据，正常心跳与邮箱轮询不访问 Cloudflare。
 
 ## 自建部署
 
