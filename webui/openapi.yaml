@@ -4,8 +4,8 @@ jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 info:
   title: Chenova-Onexus HTTP 控制面
   version: 0.1.0-control2.1
-  summary: CF 与 Rust 共享的账号、设备与有限会话协调契约。
-  description: 实现 28 个操作（含媒体租约续期、撤销、标准中继配置/凭据/注册表与可选打洞票据）；云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充 base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应
+  summary: CF 与 Rust 共享账号、设备和有限会话协调契约，官方 CF 另提供扫码登录。
+  description: 28 个共享操作涵盖账号、设备、会话、媒体租约、标准中继与可选打洞票据。5 个扫码登录操作由官方 CF Worker 提供。云端运行验收由各实现 CI 执行。只使用 HTTPS。CA 模式验证链、主机名和有效期；自签名模式核对已信任的证书指纹。JSON 使用 snake_case，Unix 秒，无填充 base64url。正文最多 16384 字节，拒绝重复键及未知字段；全部响应
     no-store。账号与设备 Bearer 分离，并校验归属、参与者及撤销状态。HTTP 只协调身份公钥和候选；真正端到端握手由 Ornova 执行。admission_secret 只承担短时准入，不用于派生数据面加密密钥。
   license:
     name: AGPL-3.0-only
@@ -39,6 +39,11 @@ x-rate-limits:
   - login
   key: ip
   limit: 60
+  window_seconds: 60
+- operation_ids:
+  - create_qr_login
+  key: ip
+  limit: 5
   window_seconds: 60
 - operation_ids:
   - create_device_challenge
@@ -215,6 +220,210 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/auth/qr_login:
+    post:
+      operationId: create_qr_login
+      summary: 创建官方扫码登录请求
+      description: 电脑向配置的官方 HTTPS origin 发起请求。仅创建响应返回私密领取凭据。二维码严格为 `ornova://desktop-login/<request_id>`，仅带请求 ID。请求 180 秒后过期。
+      tags:
+      - auth
+      security: []
+      x-implementation-status: implemented
+      x-release-phase: base
+      x-implementations:
+      - cf_edge
+      x-capability: accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QrLoginCreateRequest'
+      responses:
+        '201':
+          $ref: '#/components/responses/QrLoginCreatedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/auth/qr_login/{request_id}:
+    get:
+      operationId: preview_qr_login
+      summary: 查阅待确认的扫码登录请求
+      description: 手机以当前官方账号 Bearer 查阅电脑名和六位核对码，仅可读待确认且未过期的请求。
+      tags:
+      - auth
+      security:
+      - account_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: base
+      x-implementations:
+      - cf_edge
+      x-capability: accounts
+      parameters:
+      - $ref: '#/components/parameters/QrLoginRequestId'
+      responses:
+        '200':
+          $ref: '#/components/responses/QrLoginPreviewResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/auth/qr_login/{request_id}/approve:
+    post:
+      operationId: approve_qr_login
+      summary: 确认官方扫码登录
+      description: 手机用户核对电脑名和核对码后明确批准。确认时校验原预览的账号 ID 与当前官方账号 Bearer 一致，核对码和请求状态须仍匹配。
+      tags:
+      - auth
+      security:
+      - account_bearer: []
+      x-implementation-status: implemented
+      x-release-phase: base
+      x-implementations:
+      - cf_edge
+      x-capability: accounts
+      parameters:
+      - $ref: '#/components/parameters/QrLoginRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QrLoginApproveRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/QrLoginApprovedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/auth/qr_login/{request_id}/poll:
+    post:
+      operationId: poll_qr_login
+      summary: 等待批准并一次性领取账号会话
+      description: 电脑持创建时的私密凭据轮询，间隔至少 5 秒。领取时检查审批凭据、账号状态与账号会话配额，成功后原子消费并发放独立的 24 小时账号会话。已领取或过期返回 410，凭据不匹配返回 404，已取消或审批失效返回 409。领取响应丢失时重新生成二维码。
+      tags:
+      - auth
+      security: []
+      x-implementation-status: implemented
+      x-release-phase: base
+      x-implementations:
+      - cf_edge
+      x-capability: accounts
+      parameters:
+      - $ref: '#/components/parameters/QrLoginRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QrLoginClaimRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/QrLoginPollResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Unexpected'
+  /v0/auth/qr_login/{request_id}/cancel:
+    post:
+      operationId: cancel_qr_login
+      summary: 取消未领取的扫码登录请求
+      description: 只有持私密凭据的发起电脑可以取消未领取的请求，取消和领取只能有一个成功。已领取或过期返回 410，已取消返回 409，凭据不匹配返回 404。
+      tags:
+      - auth
+      security: []
+      x-implementation-status: implemented
+      x-release-phase: base
+      x-implementations:
+      - cf_edge
+      x-capability: accounts
+      parameters:
+      - $ref: '#/components/parameters/QrLoginRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QrLoginClaimRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/QrLoginCancelledResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
         '413':
           $ref: '#/components/responses/TooLarge'
         '415':
@@ -1311,6 +1520,13 @@ components:
       description: 会话 ID，知道 ID 不构成授权。
       schema:
         $ref: '#/components/schemas/ObjectId'
+    QrLoginRequestId:
+      name: request_id
+      in: path
+      required: true
+      description: 桌面登录请求 ID，可放入二维码。审批需账号 Bearer，领取和取消需私密凭据。
+      schema:
+        $ref: '#/components/schemas/ObjectId'
     Cursor:
       name: cursor
       in: query
@@ -2129,6 +2345,61 @@ components:
               summary: 格式示例
               value:
                 revoked: true
+    QrLoginCreatedResponse:
+      description: 创建请求并返回电脑独有的私密凭据。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QrLoginCreated'
+    QrLoginPreviewResponse:
+      description: 返回待确认请求和当前官方账号视图。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QrLoginPreview'
+    QrLoginApprovedResponse:
+      description: 官方账号已批准请求。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QrLoginApproved'
+    QrLoginPollResponse:
+      description: 仍待确认，或本次成功领取的新账号会话。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QrLoginPoll'
+    QrLoginCancelledResponse:
+      description: 电脑已取消本次请求。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QrLoginCancelled'
   schemas:
     ObjectId:
       type: string
@@ -2311,7 +2582,7 @@ components:
       properties:
         access_token:
           type: string
-          description: 仅此响应返回；客户端安全存储，服务端保存摘要。
+          description: 仅发放新会话时返回。客户端安全存储，服务端保存摘要。
           pattern: ^a1_[A-Za-z0-9_-]{43}$
         token_type:
           type: string
@@ -2329,6 +2600,112 @@ components:
           account_id: 0123456789abcdef0123456789abcdef
           username: chenlin
           created_at: 1795910400
+    QrLoginDeviceName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^(?![\s\S]*[\x00-\x1f\x7f-\x9f])'
+      description: 电脑提供并展示给审批人核对的名称，拒绝控制字符。
+    QrLoginClaimSecret:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$
+      description: 32 个随机字节的无填充 base64url。仅发起电脑持有，D1 只保存 SHA-256 摘要。
+    QrLoginVerificationCode:
+      type: string
+      minLength: 6
+      maxLength: 6
+      pattern: ^[0-9]{6}$
+      description: 电脑和手机均展示的六位数字字符串，保留前导零。
+    QrLoginCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [device_name]
+      properties:
+        device_name:
+          $ref: '#/components/schemas/QrLoginDeviceName'
+    QrLoginApproveRequest:
+      type: object
+      additionalProperties: false
+      required: [account_id, verification_code]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/ObjectId'
+        verification_code:
+          $ref: '#/components/schemas/QrLoginVerificationCode'
+    QrLoginClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [claim_secret]
+      properties:
+        claim_secret:
+          $ref: '#/components/schemas/QrLoginClaimSecret'
+    QrLoginCreated:
+      type: object
+      additionalProperties: false
+      required: [request_id, claim_secret, verification_code, expires_at, poll_interval_seconds]
+      properties:
+        request_id:
+          $ref: '#/components/schemas/ObjectId'
+        claim_secret:
+          $ref: '#/components/schemas/QrLoginClaimSecret'
+        verification_code:
+          $ref: '#/components/schemas/QrLoginVerificationCode'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        poll_interval_seconds:
+          type: integer
+          const: 5
+    QrLoginPreview:
+      type: object
+      additionalProperties: false
+      required: [request_id, device_name, verification_code, expires_at, account]
+      properties:
+        request_id:
+          $ref: '#/components/schemas/ObjectId'
+        device_name:
+          $ref: '#/components/schemas/QrLoginDeviceName'
+        verification_code:
+          $ref: '#/components/schemas/QrLoginVerificationCode'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        account:
+          $ref: '#/components/schemas/Account'
+    QrLoginApproved:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          const: approved
+    QrLoginPoll:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required: [state]
+        properties:
+          state:
+            type: string
+            const: pending
+      - type: object
+        additionalProperties: false
+        required: [state, login]
+        properties:
+          state:
+            type: string
+            const: complete
+          login:
+            $ref: '#/components/schemas/AccountSession'
+    QrLoginCancelled:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          const: cancelled
     ChallengeRequest:
       type: object
       additionalProperties: false

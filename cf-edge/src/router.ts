@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { authenticate,register,login,logout,account } from "./auth";
+import { approveQrLogin,cancelQrLogin,createQrLogin,pollQrLogin,previewQrLogin } from "./qr-login";
 import { challenge,registerDevice,listDevices,getDevice,updateDevice,revokeDevice,lease } from "./devices";
 import { createSession,listSessions,getSession,decision,closeSession } from "./sessions";
 import { renewSessionLease,revokeSessionLease } from "./media-lease";
@@ -22,6 +23,11 @@ export const routes:Route[]=[
   {method:"GET",path:"/v0/capabilities",operationId:"get_capabilities",roles:[],handler:capabilities},
   {method:"POST",path:"/v0/auth/register",operationId:"register_account",roles:[],handler:register},
   {method:"POST",path:"/v0/auth/login",operationId:"login",roles:[],handler:login},
+  {method:"POST",path:"/v0/auth/qr_login",operationId:"create_qr_login",roles:[],handler:createQrLogin},
+  {method:"GET",path:"/v0/auth/qr_login/{request_id}",operationId:"preview_qr_login",roles:["account"],handler:previewQrLogin},
+  {method:"POST",path:"/v0/auth/qr_login/{request_id}/approve",operationId:"approve_qr_login",roles:["account"],handler:approveQrLogin},
+  {method:"POST",path:"/v0/auth/qr_login/{request_id}/poll",operationId:"poll_qr_login",roles:[],handler:pollQrLogin},
+  {method:"POST",path:"/v0/auth/qr_login/{request_id}/cancel",operationId:"cancel_qr_login",roles:[],handler:cancelQrLogin},
   {method:"POST",path:"/v0/auth/logout",operationId:"logout",roles:["account"],handler:logout},
   {method:"GET",path:"/v0/account",operationId:"get_account",roles:["account"],handler:account},
   {method:"POST",path:"/v0/device_challenges",operationId:"create_device_challenge",roles:["account"],handler:challenge},
@@ -53,9 +59,10 @@ export function match(method:string,path:string) {
 export async function dispatch(c:Context) {
   const found=match(c.request.method,c.url.pathname);if(!found)fail(404,"NOT_FOUND");
   const {route,id}=found;
+  if(c.env.DEPLOYMENT_MODE==="self_hosted"&&route.path.startsWith("/v0/auth/qr_login"))fail(404,"NOT_FOUND");
   if(route.roles.length)await authenticate(c,route.roles);
   else await rate(c,`public:${ip(c)}`,60,60);
-  if(id)validate(route.path.includes("{device_id}")?"DeviceId":"ObjectId",id);
+  if(id)validate(route.path.includes("{device_id}")?"DeviceId":"ObjectId",id,route.path.includes("{request_id}")?404:400);
   if(!["list_devices","list_sessions","poll_mailbox"].includes(route.operationId)&&c.url.search)fail(400,"INVALID_REQUEST");
   return route.handler(c,id);
 }

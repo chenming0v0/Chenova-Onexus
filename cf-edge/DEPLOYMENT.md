@@ -37,3 +37,7 @@
 KV `public.stun_endpoints` 只用于普通 STUN 发现，不作为验票端点回退；PunchGrant 的 `udp_endpoints` 只来自验票配置。查询能力只做配置校验，不发起 UDP 探测。`relay`、`media`、`e2ee_handshake` 继续为 false。
 
 云端验收方法见 `tests/CF_PUNCH_UDP.md`：默认场景保留关闭断言，额外使用 `--enable-punch` 验证隔离实例的开启态。完成客户端端到端云端验收后，再由部署负责人决定正式实例是否开启。
+
+### 官方电脑扫码登录
+
+先应用现有 D1 的 `0005_official_qr_login.sql`，再发布同版本 Worker。扫码功能使用现有 D1 和五分钟定时回收，无需额外 KV 或常驻进程。请求 180 秒后失效。手机已有账号凭据用于确认，电脑持有独立领取凭据，新账号会话按原有账号会话配额签发。客户端需要能访问本 Worker 的 HTTPS origin。
