@@ -97,7 +97,7 @@ def scenario(runtime, evidence, *, punch_enabled=False):
     with evidence.stage("capabilities_before") as details:
         details.update(capabilities(api, punch_enabled))
     with evidence.stage("register_devices") as details:
-        username, password = "cf_udp_" + secrets.token_hex(8), "ci-" + secrets.token_hex(24)
+        username, password = "cf_udp_" + secrets.token_hex(8), "Ci-" + secrets.token_hex(24)
         api.call("POST", "/v0/auth/register", {"username": username, "password": password}, status=201)
         owner = api.call("POST", "/v0/auth/login", {"username": username, "password": password})["access_token"]
         source, target, outsider = [enroll(api, owner) for _ in range(3)]

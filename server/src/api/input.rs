@@ -119,10 +119,21 @@ pub fn identifier(text: &str, size: usize) -> ApiResult<()> {
 }
 pub fn password(value: &Value) -> ApiResult<String> {
     let text = string(value, "password")?;
-    if !(12..=128).contains(&text.chars().count()) {
+    if !(10..=128).contains(&text.chars().count()) {
         return Err(ApiError::invalid());
     }
     Ok(text.to_owned())
+}
+// 登录保留原有密码；新增强度要求只用于创建账号。
+pub fn registration_password(value: &Value) -> ApiResult<String> {
+    let text = password(value)?;
+    if !text.bytes().any(|b| b.is_ascii_uppercase())
+        || !text.bytes().any(|b| b.is_ascii_lowercase())
+        || !text.bytes().any(|b| b.is_ascii_punctuation())
+    {
+        return Err(ApiError::invalid());
+    }
+    Ok(text)
 }
 pub fn username(value: &Value) -> ApiResult<&str> {
     let text = string(value, "username")?;
@@ -195,6 +206,35 @@ pub fn transport_identity(value: &Value, device: &str) -> ApiResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn registration_password_policy_and_login_compatibility() {
+        for text in [
+            "Abcdefghi!".to_owned(),
+            "Abcdefghi.".to_owned(),
+            format!("Ab!{}", "x".repeat(125)),
+            format!("Ab!{}", "😀".repeat(7)),
+            " Abcdefg! ".to_owned(),
+        ] {
+            let value = serde_json::json!({"password": text});
+            assert_eq!(registration_password(&value).unwrap(), text);
+            assert_eq!(password(&value).unwrap(), text);
+        }
+        for text in [
+            "Abcdefgh!".to_owned(),
+            format!("Ab!{}", "x".repeat(126)),
+            "abcdefghi!".to_owned(),
+            "ABCDEFGHI!".to_owned(),
+            "Abcdefghij".to_owned(),
+            "Abcdefghi ".to_owned(),
+            "Abcdefghi。".to_owned(),
+        ] {
+            assert!(registration_password(&serde_json::json!({"password": text})).is_err());
+        }
+        let legacy = serde_json::json!({"password": "legacy-password-12"});
+        assert!(registration_password(&legacy).is_err());
+        assert!(password(&legacy).is_ok());
+    }
+
     #[test]
     fn duplicate_keys_rejected() {
         assert!(parse(br#"{"a":{"k":1,"k":2}}"#).is_err());

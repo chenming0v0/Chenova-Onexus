@@ -98,7 +98,7 @@ pub async fn run() -> DeployResult<()> {
                 .with_prompt("本实例用户名")
                 .interact_text()?;
             let password = Password::with_theme(&theme)
-                .with_prompt("密码（12–128字符，不显示）")
+                .with_prompt("密码（10–128字符；新账号须含大写、小写、英文符号，不显示）")
                 .with_confirmation("再次输入密码", "两次密码不一致")
                 .interact()?;
             onexus_server::api::bootstrap_account(&config, &username, password).await?;

@@ -34,7 +34,7 @@ export async function api(method:string,path:string,token?:string,data?:unknown,
 }
 export const clearRates=()=>env.DB.prepare("DELETE FROM rate_limits").run();
 export async function account() {
-  const username=`u_${objectId().slice(0,16)}`,password="test-password-strong-123";
+  const username=`u_${objectId().slice(0,16)}`,password="Test-password-strong-123";
   expect((await api("POST","/v0/auth/register",undefined,{username,password})).status).toBe(201);
   const login=await api("POST","/v0/auth/login",undefined,{username,password});expect(login.status).toBe(200);
   return {token:login.value.access_token as string,id:login.value.account.account_id as string,username,password};

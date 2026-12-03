@@ -9,7 +9,7 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
   const accounts=[],devices=[];
   const requireStatus=async(promise,status)=>{const result=await promise;assert.equal(result.status,status,`HTTP 状态：${result.value?.error?.code||"响应"}`);return result.value;};
   async function makeAccount(index){
-    const username=`shared_${randomId().slice(0,18)}`,password=`strong-${randomId()}`;
+    const username=`shared_${randomId().slice(0,18)}`,password=`Strong-${randomId()}`;
     await requireStatus(call("POST","/v0/auth/register",undefined,{username,password,...(invites[index]?{invite_code:invites[index]}:{})}),201);
     const result=await requireStatus(call("POST","/v0/auth/login",undefined,{username,password}),200);
     accounts.push(result.access_token);return result.access_token;

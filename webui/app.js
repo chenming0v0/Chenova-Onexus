@@ -81,7 +81,13 @@ async function relay(){
   for(const entry of registry.items){const card=node("article",undefined,"item");card.append(node("h3",entry.label),node("p","未校验"),node("code",entry.https_origin),node("p",entry.turn_urls.join("、")));const choose=node("button","选择此服务器","secondary");choose.onclick=()=>{$("api-url").value=entry.https_origin;connect(entry.https_origin);};card.append(choose);$("relay-registry").append(card);}
   if(!registry.items.length)$("relay-registry").append(node("p","暂无发布的条目。","empty"));
 }
-$("register").onclick=run($("register"),async()=>{try{await api("register_account",{body:{username:$("username").value,password:$("password").value,...($("invite-code").value?{invite_code:$("invite-code").value}:{})}});notice("本实例账号已创建，请登录。");}finally{$("password").value="";$("invite-code").value="";}});
+function registrationError(username,password){
+  if(!/^[a-z0-9_]{3,32}$/.test(username))return "用户名须为 3–32 位小写英文字母、数字或下划线。";
+  if([...password].length<10||[...password].length>128)return "密码须为 10–128 位。";
+  if(!/[A-Z]/.test(password)||!/[a-z]/.test(password)||!/[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password))return "密码须包含大写字母、小写字母和英文符号（如 .、!）；空格不算符号。";
+  return null;
+}
+$("register").onclick=run($("register"),async()=>{const error=registrationError($("username").value,$("password").value);if(error)throw new Error(error);try{await api("register_account",{body:{username:$("username").value,password:$("password").value,...($("invite-code").value?{invite_code:$("invite-code").value}:{})}});notice("本实例账号已创建，请登录。");}finally{$("password").value="";$("invite-code").value="";}});
 $("refresh-relay").onclick=run($("refresh-relay"),relay);
 $("clear-relay-secret").onclick=clearRelay;
 $("profiles").onchange=()=>{if($("profiles").value){$("api-url").value=$("profiles").value;connect($("profiles").value);}};

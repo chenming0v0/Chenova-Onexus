@@ -76,7 +76,7 @@ pub async fn register(
 ) -> ApiResult<Value> {
     input::fields(body, &["username", "password"], &["invite_code"])?;
     let name = input::username(body)?;
-    let password = input::password(body)?;
+    let password = input::registration_password(body)?;
     if let Some(code) = body.get("invite_code") {
         let code = code.as_str().ok_or_else(ApiError::invalid)?;
         if !(16..=128).contains(&code.chars().count()) {
@@ -240,4 +240,38 @@ pub async fn limits(
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::Connection;
+
+    #[tokio::test]
+    async fn existing_password_still_authenticates() {
+        let mut db = SqliteConnection::connect(":memory:").await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_init.sql"))
+            .execute(&mut db)
+            .await
+            .unwrap();
+        let hash = crypto::hash_password("legacy-password-12".into())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO accounts(account_id,username,password_hash,created_at) VALUES (?,?,?,?)",
+        )
+        .bind("0123456789abcdef0123456789abcdef")
+        .bind("legacy_user")
+        .bind(hash)
+        .bind(1)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        let body = json!({"username":"legacy_user","password":"legacy-password-12"});
+        assert!(input::registration_password(&body).is_err());
+        let response = login(&mut db, &body, 2).await.unwrap();
+        assert_eq!(response["account"]["username"], "legacy_user");
+        let wrong = json!({"username":"legacy_user","password":"another-old-password"});
+        assert_eq!(login(&mut db, &wrong, 2).await.unwrap_err().status, 401);
+    }
 }

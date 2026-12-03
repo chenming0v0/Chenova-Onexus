@@ -14,7 +14,7 @@ export async function mediaGrantScenario(call,fixture) {
   };
   const post=(path,d,body,status=200,key=id())=>request("POST",path,d.token,body,status,key);
   async function account() {
-    const username=`media_${id().slice(0,18)}`,password=`strong-${id()}`;
+    const username=`media_${id().slice(0,18)}`,password=`Strong-${id()}`;
     await request("POST","/v0/auth/register",undefined,{username,password},201);
     const value=await request("POST","/v0/auth/login",undefined,{username,password});
     const a={token:value.access_token,username,password};accounts.push(a);return a;

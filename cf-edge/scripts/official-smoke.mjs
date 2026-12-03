@@ -140,7 +140,7 @@ try {
 
   // 凭据只在本次 GitHub-hosted 进程内生成和使用，不写入输出或制品。
   const username = `official_smoke_${randomId().slice(0, 17)}`;
-  const password = `strong-${randomId()}-${randomId()}`;
+  const password = `Strong-${randomId()}-${randomId()}`;
   const account = await call("POST", "/v0/auth/register", undefined, { username, password }, undefined, 201);
   const login = await call("POST", "/v0/auth/login", undefined, { username, password }, undefined, 200);
   assert.equal(login.account.account_id, account.account_id);
