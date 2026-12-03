@@ -845,8 +845,7 @@ paths:
     post:
       operationId: create_session
       summary: 向本账号目标设备申请会话
-      description: 发起设备取设备令牌；目标必须同账号、不同设备、在线且正在接受连接，未知/他人目标 404，同账号离线或不接受 409 DEVICE_OFFLINE。原子建立 pending 记录和目标邮箱提示；待接受
-        60 秒；每设备最多 10 个 pending、400 个保留会话，每账号最多 2000 个保留会话；创建事务先回收到期记录，达到总量上限返回 429 QUOTA_EXCEEDED。显式申请 diagnostic_echo 或 media_session，创建后权限永久绑定；不返回候选或准入凭据。 成功时为发起设备设置 now+120 秒 polling_until；之后即使会话被拒绝也保持该截止时间，确保终态通知可取。
+      description: 发起端使用设备令牌。target_device_id 与 target_device_code 必须二选一；设备 ID 仅允许同账号查找，短码支持跨账号。目标必须为另一台在线且接受连接的设备。同账号免配对密码，跨账号必须验证 pairing_password，错误凭据返回401。创建时直接 accepted 并返回准入材料、通知双方，无需目标确认。准入60秒，协调120秒；媒体初始双方租约120秒，绝对上限8小时。设备保留会话上限400，发起账号上限2000。权限从创建到终态固定；重试不生成新准入材料。
       tags:
       - signaling
       security:
@@ -969,9 +968,7 @@ paths:
     post:
       operationId: accept_session
       summary: 批准已申请权限的会话
-      description: 仅 target 设备在本地用户确认后调用，initiator 调用为 403，非参与者为 404。CAS expected_revision，pending→accepted，同时创建准入凭据并通知发起端；协调有效期从批准起 120 秒，准入 60 秒。目标须展示并确认本会话 requested_grant；expected_grant
-        必须与其相同，省略仅按 diagnostic_echo，故媒体必须显式传 media_session，不符返回 409 STATE_CONFLICT。不得以连通性或旧诊断批准代替媒体同意。重试不创建新准入材料；只在仍有效时返回材料。 双方 polling_until 可延至本次协调窗口截止时间；终态不提前关闭此短期通知窗口。
-        新批准媒体额外创建双方120秒租约和8小时固定上限，诊断不创建租约；协调窗口固定在 coordination_expires_at，不随媒体续租改变。
+      description: 兼容旧客户端和历史 pending 会话。仅 target 可调用，initiator 为403，非参与者为404。自动授权的 accepted 会话校验 expected_revision 及可选 expected_grant 后返回快照并保留幂等记录，不重新签发准入。历史 pending 按 expected_revision 批准，expected_grant 省略时仅允许 diagnostic_echo；新批准媒体建立双方120秒租约及8小时上限。新建会话无需调用本接口或目标用户确认。
       tags:
       - signaling
       security:
@@ -1258,9 +1255,9 @@ paths:
     put:
       operationId: renew_session_lease
       summary: 确认本端继续授权媒体并续租
-      description: '仅已明确批准、尚未过期且带 media_lease 的 media_session 可续租。设备 Bearer 必须属于本会话一端，双方设备身份、公钥、账号和有效设备凭据均须匹配且未撤销；账号令牌403，非参与者404。expected_grant 必须显式为 media_session。lease_generation
+      description: '仅已授权、尚未过期且带 media_lease 的 media_session 可续租。设备 Bearer 必须属于本会话一端，双方设备身份、公钥、账号和有效设备凭据均须匹配且未撤销；账号令牌403，非参与者404。expected_grant 必须显式为 media_session。lease_generation
         按 session_id、调用设备独立从1开始、每次加1；同代重试返回当前快照，不重复延期/通知；旧代或跳代409。每次只把调用端租约延至 min(now+120,max_expires_at)，会话 expires_at 取双方租约与 max_expires_at 的最小值。两端建议每30秒各发一次，任何一端停止续租不能被对端代续。初始双方租约为批准时刻+120；max_expires_at
-        固定为批准时刻+28800（8小时），到期必须新建会话并再次明确批准。pending、诊断、已关闭/拒绝或旧数据库已批准但无 media_lease 的会话409；到期410，清理后404，不能恢复。无需 Idempotency-Key；请求体不接受身份、期限或权限变更。续租不重发/延长 admission，不延长
+        固定为批准时刻+28800（8小时），到期必须新建会话并重新验证授权。pending、诊断、已关闭/拒绝或旧数据库已批准但无 media_lease 的会话409；到期410，清理后404，不能恢复。无需 Idempotency-Key；请求体不接受身份、期限或权限变更。续租不重发/延长 admission，不延长
         coordination_expires_at，不延长监听窗口；双方 polling_until 仅随有效 expires_at 延长。返回前重取快照，按当前 revision 使用结果。
 
         客户端仅在用户授权的当前媒体会话仍运行时自动续租；每30秒续租并GET当前会话，邮箱只是额外提示。收到终态或凭据撤销须立即取消本地媒体/输入和传输；失联不能越过最后确认的 expires_at，最迟在任一端最后确认后120秒断开。对端在线时按该30秒检查周期感知撤销。客户端须按服务端时钟估计并用单调计时落实期限，不能用自己的成功心跳、过时响应或邮箱事件自行延长授权。'
@@ -1948,6 +1945,7 @@ components:
               value:
                 device:
                   device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+                  device_code: 7A31C90F2D
                   display_name: 我的 Windows 电脑
                   platform: windows
                   identity_key:
@@ -1959,6 +1957,7 @@ components:
                   lease_expires_at: 1795910400
                   created_at: 1795910400
                 device_token: d1_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+                pairing_password: Link-Pair.7xy
                 expires_at: 1798502400
     DeviceListResponse:
       description: 成功返回 DeviceList。
@@ -1977,6 +1976,7 @@ components:
               value:
                 items:
                 - device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+                  device_code: 7A31C90F2D
                   display_name: 我的 Windows 电脑
                   platform: windows
                   identity_key:
@@ -2003,6 +2003,7 @@ components:
               summary: 格式示例
               value:
                 device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+                device_code: 7A31C90F2D
                 display_name: 我的 Windows 电脑
                 platform: windows
                 identity_key:
@@ -2484,6 +2485,21 @@ components:
       pattern: '^(?=[\s\S]*[A-Z])(?=[\s\S]*[a-z])(?=[\s\S]*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])[\s\S]*$'
       examples:
       - Example-only-password-42
+    DeviceCode:
+      type: string
+      description: 十位大写字母数字设备码，用于输入和查找；不替代公钥派生 device_id。
+      pattern: '^[A-Z0-9]{10}$'
+      minLength: 10
+      maxLength: 10
+    PairingPassword:
+      type: string
+      description: 配对密码为 12–128 个 Unicode 字符，至少包含 ASCII 大写、小写字母和特殊字符（如 .、!）；按 UTF-8 原样处理，不 trim；禁止日志记录。
+      format: password
+      minLength: 12
+      maxLength: 128
+      pattern: '^(?=[\s\S]*[A-Z])(?=[\s\S]*[a-z])(?=[\s\S]*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])[\s\S]*$'
+      examples:
+      - Link-Pair.7xy
     DisplayName:
       type: string
       description: 最多 64 个 Unicode 字符，且 UTF-8 编码最多 128 字节；字节限额由运行时校验。
@@ -2826,6 +2842,7 @@ components:
       additionalProperties: false
       required:
       - device_id
+      - device_code
       - display_name
       - platform
       - identity_key
@@ -2836,6 +2853,8 @@ components:
       properties:
         device_id:
           $ref: '#/components/schemas/DeviceId'
+        device_code:
+          $ref: '#/components/schemas/DeviceCode'
         display_name:
           $ref: '#/components/schemas/DisplayName'
         platform:
@@ -2858,6 +2877,7 @@ components:
       description: 仅本账号可见；没有 IP、端口或候选地址字段。公钥不可原地更新；换钥创建新 device_id，端点重新确认配对信任。
       examples:
       - device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+        device_code: 7A31C90F2D
         display_name: 我的 Windows 电脑
         platform: windows
         identity_key:
@@ -2874,6 +2894,7 @@ components:
       required:
       - device
       - device_token
+      - pairing_password
       - expires_at
       properties:
         device:
@@ -2882,11 +2903,15 @@ components:
           type: string
           description: d1_ 加 32 字节随机 base64url；新发令牌即时替换本设备旧令牌。
           pattern: ^d1_[A-Za-z0-9_-]{43}$
+        pairing_password:
+          $ref: '#/components/schemas/PairingPassword'
+          description: 仅设备注册或恢复时返回的随机配对密码；服务器只保存强哈希。
         expires_at:
           $ref: '#/components/schemas/Timestamp'
       examples:
       - device:
           device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+          device_code: 7A31C90F2D
           display_name: 我的 Windows 电脑
           platform: windows
           identity_key:
@@ -2898,6 +2923,7 @@ components:
           lease_expires_at: 1795910400
           created_at: 1795910400
         device_token: d1_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+        pairing_password: Link-Pair.7xy
         expires_at: 1798502400
     UpdateDeviceRequest:
       type: object
@@ -2907,8 +2933,12 @@ components:
       properties:
         display_name:
           $ref: '#/components/schemas/DisplayName'
+        pairing_password:
+          $ref: '#/components/schemas/PairingPassword'
+          description: 设置后立即替换旧配对密码；省略时保留旧配对密码。
       examples:
       - display_name: 家里的电脑
+        pairing_password: Link-Pair.7xy
     DeviceList:
       type: object
       additionalProperties: false
@@ -2925,6 +2955,7 @@ components:
       examples:
       - items:
         - device_id: ca2a880e5129a9206832f93908c5fee9af30dbd19085582791e907f4a5c36ea9
+          device_code: 7A31C90F2D
           display_name: 我的 Windows 电脑
           platform: windows
           identity_key:
@@ -2989,12 +3020,18 @@ components:
       type: object
       additionalProperties: false
       required:
-      - target_device_id
       - wire_version
       - requested_grant
       properties:
         target_device_id:
           $ref: '#/components/schemas/DeviceId'
+          description: 同账号设备可使用列表中的公钥派生身份 ID。
+        target_device_code:
+          $ref: '#/components/schemas/DeviceCode'
+          description: 跨账号连接时填写；同账号也可用短码。
+        pairing_password:
+          $ref: '#/components/schemas/PairingPassword'
+          description: 跨账号连接时必填；同账号设备不需要配对密码。
         wire_version:
           $ref: '#/components/schemas/WireVersion'
         requested_grant:
@@ -3003,7 +3040,8 @@ components:
       - target_device_id: 0082c9b79ef62eda7ad1e1963557216b6047fed20d251bd1e47ec2731ace205b
         wire_version: ornova/0.2
         requested_grant: diagnostic_echo
-      - target_device_id: 0082c9b79ef62eda7ad1e1963557216b6047fed20d251bd1e47ec2731ace205b
+      - target_device_code: A20F31B7CC
+        pairing_password: Link-Pair.7xy
         wire_version: ornova/0.2
         requested_grant: media_session
     SessionPeer:
@@ -3248,7 +3286,7 @@ components:
           description: accepted快照返回的固定候选交换截止时间，批准时刻+120，续租不修改；旧库已批准记录使用原expires_at。
         media_lease:
           $ref: '#/components/schemas/MediaSessionLease'
-      description: pending最长60秒，目标必须明确批准原requested_grant。诊断accepted固定120秒；新批准媒体初始双方租约120秒，经PUT lease共同续租，绝对上限8小时。admission仅在accepted且原60秒准入仍有效时返回；candidate_sets仅在accepted且coordination_expires_at未过期时返回，滤去过期候选。媒体租约可以长于协调窗口，不能因此重用旧准入建立新连接。终态省略admission/candidate_sets/media_lease/coordination_expires_at，记录保留300秒。accepted仅证明授权批准，不证明媒体连接成功。candidate_sets每个device_id必须属于本会话且不重复。requested_grant从创建到终态固定，快照/分页/邮箱一致；诊断不能升级媒体。客户端收到终态或设备撤销立即取消授权与连接；失联按最后确认expires_at停止。旧数据库记录不被自动延长，无media_lease的旧accepted媒体必须新建并批准才可续租。
+      description: 新会话经同账号身份或跨账号配对凭据验证后立即accepted，无需目标设备点击确认。历史pending会话最长60秒，仍可由目标设备批准或拒绝。诊断accepted固定120秒；新批准媒体初始双方租约120秒，经PUT lease共同续租，绝对上限8小时。admission仅在accepted且原60秒准入仍有效时返回；candidate_sets仅在accepted且coordination_expires_at未过期时返回，滤去过期候选。媒体租约可以长于协调窗口，不能因此重用旧准入建立新连接。终态省略admission/candidate_sets/media_lease/coordination_expires_at，记录保留300秒。accepted仅证明授权批准，不证明媒体连接成功。candidate_sets每个device_id必须属于本会话且不重复。requested_grant从创建到终态固定，快照/分页/邮箱一致；诊断不能升级媒体。客户端收到终态或设备撤销立即取消授权与连接；失联按最后确认expires_at停止。旧数据库记录不被自动延长，无media_lease的旧accepted媒体必须新建并批准才可续租。
       examples:
       - session_id: 1123456789abcdef0123456789abcdef
         initiator:

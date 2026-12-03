@@ -36,21 +36,21 @@ def check(h):
     h.request("PUT", f"/v0/devices/{target['id']}/lease", {"accepting_sessions": True, "listen_window_seconds": 120}, target["token"], status=429)
     h.clear_rates()
     assert h.lease(target)["listening_until"] == lease["listening_until"], "续租不得延长监听窗口"
-    h.request("POST", "/v0/sessions", {"target_device_id": other["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=404, idem=uuid.uuid4().hex)
+    h.request("POST", "/v0/sessions", {"target_device_code": other["code"], "pairing_password": "Wrong-Pair.42", "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=401, code="INVALID_CREDENTIALS", idem=uuid.uuid4().hex)
     pending = h.session(source, target)
     sid = pending["session_id"]
-    assert "admission" not in pending and "candidate_sets" not in pending
+    assert pending["state"] == "accepted" and "admission" in pending
     h.request("GET", f"/v0/sessions/{sid}", token=a, status=403)
     h.request("GET", f"/v0/sessions/{sid}", token=third["token"], status=404)
     h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, source["token"], status=403, idem=uuid.uuid4().hex)
-    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": []}, source["token"], status=409)
-    h.request("POST", f"/v0/sessions/{sid}/reject", {"expected_revision": 1}, target["token"], idem=uuid.uuid4().hex)
+    h.request("PUT", f"/v0/sessions/{sid}/candidates", {"candidate_generation": 1, "transport_identity": h.transport_identity(source), "candidates": []}, source["token"])
+    h.request("POST", f"/v0/sessions/{sid}/reject", {"expected_revision": 1}, target["token"], status=409, idem=uuid.uuid4().hex)
     h.request("GET", "/v0/mailbox", token=source["token"])
     h.clear_rates()
     idem = uuid.uuid4().hex
     pending = h.session(source, target, idem)
     assert h.session(source, target, idem)["session_id"] == pending["session_id"]
-    h.request("POST", "/v0/sessions", {"target_device_id": third["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=409, code="IDEMPOTENCY_CONFLICT", idem=idem)
+    h.request("POST", "/v0/sessions", {"target_device_code": third["code"], "pairing_password": third["pairing_password"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"}, source["token"], status=409, code="IDEMPOTENCY_CONFLICT", idem=idem)
     sid = pending["session_id"]
     h.request("POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 2}, target["token"], status=409, idem=uuid.uuid4().hex)
     accept_key = uuid.uuid4().hex
@@ -92,7 +92,7 @@ def check(h):
     restored = newer
     # 新增媒体操作加入同一真实HTTP覆盖统计，完整生命周期另由共享场景验收。
     h.clear_rates()
-    media = h.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}, restored["token"], status=201, idem=uuid.uuid4().hex)
+    media = h.request("POST", "/v0/sessions", {"target_device_code": target["code"], "pairing_password": target["pairing_password"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}, restored["token"], status=201, idem=uuid.uuid4().hex)
     media_path = f"/v0/sessions/{media['session_id']}"
     h.request("POST", media_path + "/accept", {"expected_revision": 1, "expected_grant": "media_session"}, target["token"], idem=uuid.uuid4().hex)
     renewed = h.request("PUT", media_path + "/lease", {"expected_grant": "media_session", "lease_generation": 1}, restored["token"])

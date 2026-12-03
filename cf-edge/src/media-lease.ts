@@ -21,7 +21,7 @@ export async function renewSessionLease(c:Context,id:string) {
     guard(c.env,"STATE_CONFLICT",`EXISTS(SELECT 1 FROM sessions WHERE session_id=? AND state='accepted' AND requested_grant='media_session'
       AND (${role}_lease_generation=? OR ${role}_lease_generation=?))`,id,generation,generation-1),
     guard(c.env,"STATE_CONFLICT",`(SELECT COUNT(*) FROM devices d JOIN sessions s ON d.device_id IN(s.initiator_id,s.target_id)
-      WHERE s.session_id=? AND d.account_id=s.account_id AND d.revoked_at IS NULL
+      WHERE s.session_id=? AND d.revoked_at IS NULL
       AND d.public_key=CASE WHEN d.device_id=s.initiator_id THEN s.initiator_key ELSE s.target_key END
       AND EXISTS(SELECT 1 FROM credentials t WHERE t.device_id=d.device_id AND t.account_id=d.account_id AND t.expires_at>?))=2`,id,now),
     sql(c.env,`UPDATE sessions SET ${role}_lease_expires_at=MAX(${role}_lease_expires_at,MIN(?,media_lease_max_expires_at)),

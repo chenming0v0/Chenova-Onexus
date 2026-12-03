@@ -8,7 +8,7 @@ beforeEach(clearRates);
 it("D1 注册登录、统一密码错误、作用域、退出与到期",async()=>{
   const a=await account();expect((await api("GET","/v0/account",a.token)).value.account_id).toBe(a.id);
   for(const username of [a.username,"absent_user"]){const r=await api("POST","/v0/auth/login",undefined,{username,password:"wrong-password-123"});expect(r.status).toBe(401);expect(r.value.error.code).toBe("INVALID_CREDENTIALS");}
-  const d=await device(a.token);expect((await api("GET","/v0/account",d.token)).status).toBe(403);
+  const d=await device(a.token);expect(d.code).toMatch(/^[A-Z0-9]{10}$/);expect(d.pairing_password).toHaveLength(12);expect((await api("GET","/v0/account",d.token)).status).toBe(403);
   expect((await api("PUT",`/v0/devices/${d.id}/lease`,a.token,{accepting_sessions:false})).status).toBe(403);
   expect((await api("POST","/v0/auth/logout",a.token)).status).toBe(204);
   expect((await api("GET","/v0/account",a.token)).status).toBe(401);
@@ -32,6 +32,8 @@ it("真实 Ed25519 持钥证明、字段绑定、挑战单次消费与恢复撤�
   const restored=await api("POST","/v0/devices",a.token,fresh.input);expect(restored.status).toBe(200);
   expect((await api("GET","/v0/devices",result.value.device_token)).status).toBe(401);
   const renamed=await api("PATCH",`/v0/devices/${r.person.device_id}`,a.token,{display_name:"家里的电脑"});expect(renamed.value.display_name).toBe("家里的电脑");
+  expect((await api("PATCH",`/v0/devices/${r.person.device_id}`,a.token,{display_name:"家里的电脑",pairing_password:"Custom-Pair.42"})).status).toBe(200);
+  expect((await api("PATCH",`/v0/devices/${r.person.device_id}`,a.token,{display_name:"家里的电脑",pairing_password:"weak"})).status).toBe(400);
   expect((await api("DELETE",`/v0/devices/${r.person.device_id}`,a.token)).status).toBe(204);
   expect((await api("DELETE",`/v0/devices/${r.person.device_id}`,a.token)).status).toBe(204);
   expect((await api("GET","/v0/devices",restored.value.device_token)).status).toBe(401);

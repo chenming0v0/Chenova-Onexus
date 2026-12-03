@@ -22,22 +22,22 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     const challenge=await requireStatus(call("POST","/v0/device_challenges",owner,{device_id,identity_key}),201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const result=await requireStatus(call("POST","/v0/devices",owner,{challenge_id:challenge.challenge_id,device_id,identity_key,proof,display_name:"共享验收设备",platform:"windows"}),201);
-    const d={owner,id:device_id,token:result.device_token};devices.push(d);return d;
+    const d={owner,id:device_id,code:result.device.device_code,pairing_password:result.pairing_password,token:result.device_token};devices.push(d);return d;
   }
   try {
     const caps=await requireStatus(call("GET","/v0/capabilities"),200);assert.equal(caps.features.signaling_mailbox,true);assert.deepEqual(caps.wire_versions,["ornova/0.2"]);
-    const owner=await makeAccount(0),foreign=await makeAccount(1),source=await makeDevice(owner),target=await makeDevice(owner);
-    await requireStatus(call("GET",`/v0/devices/${source.id}`,foreign),404);
+    const owner=await makeAccount(0),foreignOwner=await makeAccount(1),foreign=await makeDevice(foreignOwner),source=await makeDevice(owner),target=await makeDevice(owner);
+    await requireStatus(call("GET",`/v0/devices/${source.id}`,foreignOwner),404);
     await requireStatus(call("GET","/v0/account",source.token),403);
     await requireStatus(call("PUT",`/v0/devices/${target.id}/lease`,target.token,{accepting_sessions:true,listen_window_seconds:120}),200);
+    await requireStatus(call("PUT",`/v0/devices/${foreign.id}/lease`,foreign.token,{accepting_sessions:true,listen_window_seconds:120}),200);
     const input={target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},key=randomId();
     await requireStatus(call("POST","/v0/sessions",source.token,{...input,wire_version:"ornova/0.1"},randomId()),422);
-    const pending=await requireStatus(call("POST","/v0/sessions",source.token,input,key),201);assert.equal(pending.state,"pending");assert.equal(pending.admission,undefined);
+    const pending=await requireStatus(call("POST","/v0/sessions",source.token,input,key),201);assert.equal(pending.state,"accepted");assert.ok(pending.admission);
     const retry=await requireStatus(call("POST","/v0/sessions",source.token,input,key),201);assert.equal(retry.session_id,pending.session_id);
     const path=`/v0/sessions/${pending.session_id}`;
     await requireStatus(call("POST",`${path}/accept`,owner,{expected_revision:1},randomId()),403);
     await requireStatus(call("POST",`${path}/accept`,source.token,{expected_revision:1},randomId()),403);
-    await requireStatus(call("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]}),409);
     const acceptKey=randomId();
     const accepted=await requireStatus(call("POST",`${path}/accept`,target.token,{expected_revision:1},acceptKey),200);assert.equal(accepted.state,"accepted");assert.ok(accepted.admission);
     const expires_at=accepted.expires_at-61;
@@ -65,6 +65,11 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     await requireStatus(call("PUT",`${path}/candidates`,source.token,renewed),200);
     await requireStatus(call("PUT",`${path}/candidates`,source.token,candidate),409);
     const snapshot=await requireStatus(call("GET",path,target.token),200);assert.equal(snapshot.candidate_sets[0].device_id,source.id);assert.deepEqual(snapshot.candidate_sets[0].transport_identity,changed);assert.equal(snapshot.candidate_sets[0].candidate_generation,2);assert.equal(snapshot.candidate_sets[0].candidates[0].port,40001);
+    const crossInput={target_device_code:foreign.code,pairing_password:foreign.pairing_password,wire_version:input.wire_version,requested_grant:input.requested_grant};
+    const cross=await requireStatus(call("POST","/v0/sessions",source.token,crossInput,randomId()),201);
+    await requireStatus(call("GET",`/v0/sessions/${cross.session_id}`,foreign.token),200);
+    assert.equal(cross.state,"accepted");assert.ok(cross.admission);
+    await requireStatus(call("GET",`/v0/sessions/${cross.session_id}`,owner),403);
     const closeKey=randomId();
     const closed=await requireStatus(call("POST",`${path}/close`,source.token,{reason:"coordination_complete"},closeKey),200);assert.equal(closed.state,"closed");assert.equal(closed.admission,undefined);assert.equal(closed.candidate_sets,undefined);
     await requireStatus(call("PUT",`${path}/candidates`,source.token,candidate),409);
@@ -72,11 +77,11 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
       const rejectKey=randomId();
       const rejected=await requireStatus(call("POST","/v0/sessions",source.token,input,randomId()),201);
       const rejectedPath=`/v0/sessions/${rejected.session_id}`;
-      await requireStatus(call("POST",`${rejectedPath}/reject`,target.token,{expected_revision:1},rejectKey),200);
+      assert.equal(rejected.state,"accepted");
+      await requireStatus(call("POST",`${rejectedPath}/reject`,target.token,{expected_revision:1},rejectKey),409);
       await purgeSessions([pending.session_id,rejected.session_id]);
       for(const [route,token,body,idem] of [["/v0/sessions",source.token,input,key],
         [`${path}/accept`,target.token,{expected_revision:1},acceptKey],
-        [`${rejectedPath}/reject`,target.token,{expected_revision:1},rejectKey],
         [`${path}/close`,source.token,{reason:"coordination_complete"},closeKey]]) {
         assert.equal((await requireStatus(call("POST",route,token,body,idem),410)).error.code,"SESSION_EXPIRED");
       }

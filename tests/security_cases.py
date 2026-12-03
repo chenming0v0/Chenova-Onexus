@@ -84,7 +84,7 @@ def check(h, account, source, target):
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [executor.submit(h.request, "POST", f"/v0/sessions/{sid}/accept", {"expected_revision": 1}, target["token"], idem=same_key) for _ in range(2)]
         values = [future.result() for future in futures]
-    assert values[0]["admission"] == values[1]["admission"] and values[0]["revision"] == 2
+    assert values[0]["admission"] == values[1]["admission"] and values[0]["revision"] == 1
     assert h.fixture("SELECT count(*) FROM events WHERE session_id=? AND event_type='session_accepted'", (sid,))[0][0] == 2
     token_hash = hashlib.sha256(source["token"].encode()).hexdigest()
     assert h.fixture("SELECT count(*) FROM tokens WHERE hash=?", (token_hash,))[0][0] == 1

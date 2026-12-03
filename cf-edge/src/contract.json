@@ -2851,6 +2851,19 @@
         "maxLength": 128,
         "pattern": "^(?=[\\s\\S]*[A-Z])(?=[\\s\\S]*[a-z])(?=[\\s\\S]*[\\x21-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E])[\\s\\S]*$"
       },
+      "DeviceCode": {
+        "type": "string",
+        "pattern": "^[A-Z0-9]{10}$",
+        "minLength": 10,
+        "maxLength": 10
+      },
+      "PairingPassword": {
+        "type": "string",
+        "format": "password",
+        "minLength": 12,
+        "maxLength": 128,
+        "pattern": "^(?=[\\s\\S]*[A-Z])(?=[\\s\\S]*[a-z])(?=[\\s\\S]*[\\x21-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E])[\\s\\S]*$"
+      },
       "DisplayName": {
         "type": "string",
         "minLength": 1,
@@ -3265,6 +3278,7 @@
         "additionalProperties": false,
         "required": [
           "device_id",
+          "device_code",
           "display_name",
           "platform",
           "identity_key",
@@ -3276,6 +3290,9 @@
         "properties": {
           "device_id": {
             "$ref": "#/components/schemas/DeviceId"
+          },
+          "device_code": {
+            "$ref": "#/components/schemas/DeviceCode"
           },
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
@@ -3310,6 +3327,7 @@
         "required": [
           "device",
           "device_token",
+          "pairing_password",
           "expires_at"
         ],
         "properties": {
@@ -3319,6 +3337,9 @@
           "device_token": {
             "type": "string",
             "pattern": "^d1_[A-Za-z0-9_-]{43}$"
+          },
+          "pairing_password": {
+            "$ref": "#/components/schemas/PairingPassword"
           },
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
@@ -3334,6 +3355,9 @@
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
+          },
+          "pairing_password": {
+            "$ref": "#/components/schemas/PairingPassword"
           }
         }
       },
@@ -3410,13 +3434,18 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "target_device_id",
           "wire_version",
           "requested_grant"
         ],
         "properties": {
           "target_device_id": {
             "$ref": "#/components/schemas/DeviceId"
+          },
+          "target_device_code": {
+            "$ref": "#/components/schemas/DeviceCode"
+          },
+          "pairing_password": {
+            "$ref": "#/components/schemas/PairingPassword"
           },
           "wire_version": {
             "$ref": "#/components/schemas/WireVersion"

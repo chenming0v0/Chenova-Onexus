@@ -17,6 +17,7 @@ const failures: Record<string, [number, string, number?]> = {
 export async function batch<T = Record<string, unknown>>(env: Bindings, statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
   try { return await env.DB.batch<T>(statements); }
   catch (error) {
+
     const message = String(error);
     for (const [code, [status, text, retry]] of Object.entries(failures)) {
       if (message.includes(code)) throw new ApiError(status, code, text, retry);

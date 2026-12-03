@@ -44,12 +44,12 @@ def enroll(api, owner):
         "display_name": "CF UDP 云端集成设备", "platform": "windows",
     }, owner, status=201)
     require(value["device"]["device_id"] == device_id, "registered_device_mismatch")
-    return {"id": device_id, "token": value["device_token"]}
+    return {"id": device_id, "code": value["device"]["device_code"], "pairing_password": value["pairing_password"], "token": value["device_token"]}
 
 
 def create_session(api, source, target):
     session = api.call("POST", "/v0/sessions", {
-        "target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo",
+        "target_device_code": target["code"], "pairing_password": target["pairing_password"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo",
     }, source["token"], status=201, idem=True)
     require(session["state"] == "pending", "session_not_pending")
     return session

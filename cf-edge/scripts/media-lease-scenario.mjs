@@ -37,7 +37,7 @@ export async function mediaLeaseScenario(call,fixture) {
     const challenge=await post("/v0/device_challenges",owner,{device_id,identity_key},201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const value=await post("/v0/devices",owner,{device_id,identity_key,challenge_id:challenge.challenge_id,proof,display_name:"媒体续租云端验收",platform:"windows"},previous?200:201);
-    return {id:device_id,token:value.device_token,keys};
+    return {id:device_id,code:value.device.device_code,pairing_password:value.pairing_password,token:value.device_token,keys};
   }
   await fixture("rates");
   const owner=await account(),outsider=await account();
@@ -45,9 +45,9 @@ export async function mediaLeaseScenario(call,fixture) {
   await fixture("rates");
   const third=await enroll(owner),foreign=await enroll(outsider);
   await request("PUT",`/v0/devices/${target.id}/lease`,target.token,{accepting_sessions:true,listen_window_seconds:120});
-  const create=(grant="media_session")=>post("/v0/sessions",source,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:grant},201);
+  const create=(grant="media_session")=>post("/v0/sessions",source,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:grant},201);
   const accept=(s)=>post(`${path(s)}/accept`,target,{expected_revision:1,expected_grant:"media_session"});
-  // 协调窗口内续租只更新租约，现有公开候选和短准入材料保持不变。
+  // 凭据有效后即建立媒体会话，双方租约续期不改变固定协调窗口。
   const bootstrap=await create(),bootAccepted=await accept(bootstrap);
   await request("PUT",`${path(bootstrap)}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]});
   const bootBefore=await snapshot(bootstrap,target);
@@ -59,8 +59,8 @@ export async function mediaLeaseScenario(call,fixture) {
   terminal(await revoke(bootstrap,source),"closed");
   await fixture("rates");
   const s=await create();
-  await renew(s,source,1,409);
-  await post(`${path(s)}/accept`,target,{expected_revision:1},409);
+  active(await snapshot(s,source));
+  await accept(s);
   for(const d of [third,foreign]) {await renew(s,d,1,404);await revoke(s,d,404);}
   await renew(s,owner,1,403);await revoke(s,owner,403);
   for(const input of [{lease_generation:1},{expected_grant:"diagnostic_echo",lease_generation:1},{expected_grant:"media_session",lease_generation:0},{expected_grant:"media_session",lease_generation:1,expires_at:9999999999}]) {
@@ -102,7 +102,7 @@ export async function mediaLeaseScenario(call,fixture) {
   await fixture("stalled",s.session_id);
   terminal(await snapshot(s,source),"expired");await renew(s,source,4,410);await renew(s,target,3,410);
   const rebuilt=await create();assert.notEqual(rebuilt.session_id,s.session_id);
-  await renew(rebuilt,source,1,409);await accept(rebuilt);
+  await accept(rebuilt);
   await fixture("cap",rebuilt.session_id);
   const capped=await renew(rebuilt,source,1);active(capped);
   assert.equal(capped.media_lease.initiator_expires_at,capped.media_lease.max_expires_at);
@@ -116,7 +116,7 @@ export async function mediaLeaseScenario(call,fixture) {
   assert.equal(unchanged.revision,diag.revision);assert.equal(unchanged.expires_at,diag.expires_at);assert.equal(unchanged.requested_grant,"diagnostic_echo");
   const pendingRevoke=await create();terminal(await revoke(pendingRevoke,target),"closed");await acceptClosed(pendingRevoke);
   async function acceptClosed(closed) {await post(`${path(closed)}/accept`,target,{expected_revision:1,expected_grant:"media_session"},409);}
-  const denied=await create();await post(`${path(denied)}/reject`,target,{expected_revision:1});await renew(denied,source,1,409);
+  const denied=await create();await post(`${path(denied)}/reject`,target,{expected_revision:1},409);await renew(denied,source,1);
   const revoked=await create();await accept(revoked);await renew(revoked,source,1);
   const closed=await revoke(revoked,target);terminal(closed,"closed");assert.equal(closed.close_reason,"user_cancelled");
   assert.deepEqual(await revoke(revoked,source),closed);
@@ -134,7 +134,7 @@ export async function mediaLeaseScenario(call,fixture) {
   await renew(rotated,source,1,401);await renew(rotated,newSource,1,409);await renew(rotated,target,1,409);
   terminal(await snapshot(rotated,target),"closed");
   await fixture("rates");
-  const revokedDevice=await post("/v0/sessions",newSource,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"media_session"},201);await accept(revokedDevice);
+  const revokedDevice=await post("/v0/sessions",newSource,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"media_session"},201);await accept(revokedDevice);
   await fixture("credential",revokedDevice.session_id);
   await renew(revokedDevice,newSource,1,409);await renew(revokedDevice,target,1,401);
   await request("DELETE",`/v0/devices/${target.id}`,owner.token,undefined,204);

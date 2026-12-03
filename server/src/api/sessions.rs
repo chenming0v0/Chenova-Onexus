@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{auth::Principal, devices, input, snapshot};
+use super::{auth::Principal, input, snapshot};
 use crate::{
     crypto,
     error::{ApiError, ApiResult},
@@ -80,12 +80,47 @@ pub async fn create(
     let device = p.device_only()?;
     input::fields(
         body,
-        &["target_device_id", "wire_version", "requested_grant"],
-        &[],
+        &["wire_version", "requested_grant"],
+        &["target_device_id", "target_device_code", "pairing_password"],
     )?;
-    let target = input::string(body, "target_device_id")?;
-    let target_row = devices::owned(db, p, target, true).await?;
-    if device == target {
+    let by_id = body.get("target_device_id").is_some();
+    let by_code = body.get("target_device_code").is_some();
+    if by_id == by_code {
+        return Err(ApiError::invalid());
+    }
+    let target_row = if by_id {
+        let id = input::string(body, "target_device_id")?;
+        input::identifier(id, 64)?;
+        sqlx::query("SELECT * FROM devices WHERE device_id=? AND account_id=? AND revoked=0")
+            .bind(id)
+            .bind(&p.account)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(ApiError::missing)?
+    } else {
+        let code = input::device_code(body, "target_device_code")?;
+        sqlx::query("SELECT * FROM devices WHERE device_code=? AND revoked=0")
+            .bind(code)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(|| ApiError::new(401, "INVALID_CREDENTIALS"))?
+    };
+    let target = target_row.get::<String, _>("device_id");
+    let target_ref = target.as_str();
+    let target_account: String = target_row.get("account_id");
+    let needs_pairing = target_account != p.account;
+    if needs_pairing {
+        let password =
+            input::pairing_password(body).map_err(|_| ApiError::new(401, "INVALID_CREDENTIALS"))?;
+        let pairing_hash: Option<String> = target_row.get("pairing_hash");
+        let Some(pairing_hash) = pairing_hash else {
+            return Err(ApiError::new(401, "INVALID_CREDENTIALS"));
+        };
+        if !crypto::check_password(password, pairing_hash).await? {
+            return Err(ApiError::new(401, "INVALID_CREDENTIALS"));
+        }
+    }
+    if device == target_ref {
         return Err(ApiError::invalid());
     }
     if input::string(body, "wire_version")? != "ornova/0.2" {
@@ -112,7 +147,9 @@ pub async fn create(
     if total >= 2000 {
         return Err(ApiError::quota());
     }
-    for peer in [device, target] {
+    let context = crypto::id()?;
+    let admission = crypto::token("")?;
+    for peer in [device, target_ref] {
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM sessions WHERE (initiator=? OR target=?) AND state='pending'",
         )
@@ -131,14 +168,17 @@ pub async fn create(
         }
     }
     let id = crypto::id()?;
-    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at) VALUES (?,?,?,?,?,'pending',1,?,?)")
-        .bind(&id).bind(&p.account).bind(device).bind(target).bind(grant).bind(now).bind(now+60).execute(&mut *db).await?;
-    sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id=?")
+    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at,context_id,admission_secret,admission_expires_at) VALUES (?,?,?,?,?,'accepted',1,?,?,?,?,?)")
+        .bind(&id).bind(&p.account).bind(device).bind(&target).bind(grant).bind(now).bind(now+120).bind(context).bind(admission).bind(now+60).execute(&mut *db).await?;
+    super::media_lease::initialize(db, &id, grant, now).await?;
+    sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id IN(?,?)")
         .bind(now + 120)
         .bind(device)
+        .bind(target_ref)
         .execute(&mut *db)
         .await?;
-    store::event(db, target, &id, 1, "session_requested", now).await?;
+    store::event(db, target_ref, &id, 1, "session_accepted", now).await?;
+    store::event(db, device, &id, 1, "session_accepted", now).await?;
     remember(db, p, "POST /v0/sessions", key, body, &id, now).await?;
     let row = snapshot::visible(db, p, &id).await?;
     snapshot::snapshot(db, &row, now).await
@@ -183,6 +223,19 @@ pub async fn decide(
     let row = snapshot::visible(db, p, id).await?;
     if action != "close" && row.get::<String, _>("target") != device {
         return Err(ApiError::forbidden());
+    }
+    if action == "accept" && row.get::<String, _>("state") == "accepted" {
+        snapshot::live(&row, now)?;
+        if row.get::<i64, _>("revision") != input::number(body, "expected_revision", 1, 2147483647)?
+            || body
+                .get("expected_grant")
+                .and_then(Value::as_str)
+                .is_some_and(|grant| row.get::<String, _>("requested_grant") != grant)
+        {
+            return Err(ApiError::conflict());
+        }
+        remember(db, p, &path, key, body, id, now).await?;
+        return snapshot::snapshot(db, &row, now).await;
     }
     if action == "close" {
         store::terminate(db, id, "closed", Some(input::string(body, "reason")?), now).await?;

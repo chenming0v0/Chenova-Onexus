@@ -17,7 +17,7 @@ pub fn identity(public: &str) -> ApiResult<Value> {
 pub fn snapshot(row: &SqliteRow, now: i64) -> ApiResult<Value> {
     let online = row.get::<i64, _>("revoked") == 0 && row.get::<i64, _>("lease_expires_at") > now;
     Ok(
-        json!({"device_id":row.get::<String,_>("device_id"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")}),
+        json!({"device_id":row.get::<String,_>("device_id"),"device_code":row.get::<String,_>("device_code"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")}),
     )
 }
 pub async fn owned(
@@ -128,7 +128,7 @@ pub async fn register(
         &row.get::<String, _>("signing_input"),
         input::string(body, "proof")?,
     )?;
-    let old = sqlx::query("SELECT account_id,revoked FROM devices WHERE device_id=?")
+    let old = sqlx::query("SELECT account_id,revoked,device_code FROM devices WHERE device_id=?")
         .bind(device)
         .fetch_optional(&mut *db)
         .await?;
@@ -156,8 +156,14 @@ pub async fn register(
     if old.is_some() {
         store::revoke_device_sessions(db, device, now).await?;
     }
-    sqlx::query("INSERT INTO devices(device_id,account_id,public_key,display_name,platform,created_at,lease_expires_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET revoked=0,display_name=excluded.display_name,platform=excluded.platform,lease_expires_at=excluded.lease_expires_at,listening_until=0,polling_until=0")
-        .bind(device).bind(&p.account).bind(public).bind(name).bind(platform).bind(now).bind(now).execute(&mut *db).await?;
+    let code = old
+        .as_ref()
+        .map(|r| r.get::<String, _>("device_code"))
+        .unwrap_or(crypto::device_code()?);
+    let pairing_password = crypto::pairing_password()?;
+    let pairing_hash = crypto::hash_password(pairing_password.clone()).await?;
+    sqlx::query("INSERT INTO devices(device_id,device_code,pairing_hash,account_id,public_key,display_name,platform,created_at,lease_expires_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET pairing_hash=excluded.pairing_hash,revoked=0,display_name=excluded.display_name,platform=excluded.platform,lease_expires_at=excluded.lease_expires_at,listening_until=0,polling_until=0")
+        .bind(device).bind(code).bind(pairing_hash).bind(&p.account).bind(public).bind(name).bind(platform).bind(now).bind(now).execute(&mut *db).await?;
     sqlx::query("UPDATE challenges SET consumed=1 WHERE challenge_id=?")
         .bind(challenge)
         .execute(&mut *db)
@@ -172,7 +178,7 @@ pub async fn register(
         .await?;
     Ok((
         if old.is_some() { 200 } else { 201 },
-        json!({"device":snapshot(&owned(db,p,device,false).await?,now)?,"device_token":token,"expires_at":now+2592000}),
+        json!({"device":snapshot(&owned(db,p,device,false).await?,now)? ,"device_token":token,"pairing_password":pairing_password,"expires_at":now+2592000}),
     ))
 }
 pub async fn list(
@@ -216,13 +222,24 @@ pub async fn update(
 ) -> ApiResult<Value> {
     p.account_only()?;
     owned(db, p, id, false).await?;
-    input::fields(body, &["display_name"], &[])?;
+    input::fields(body, &["display_name"], &["pairing_password"])?;
     let name = input::display(body)?;
-    sqlx::query("UPDATE devices SET display_name=? WHERE device_id=?")
-        .bind(name)
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
+    if body.get("pairing_password").is_some() {
+        let password = input::pairing_password(body)?;
+        let hash = crypto::hash_password(password).await?;
+        sqlx::query("UPDATE devices SET display_name=?,pairing_hash=? WHERE device_id=?")
+            .bind(name)
+            .bind(hash)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+    } else {
+        sqlx::query("UPDATE devices SET display_name=? WHERE device_id=?")
+            .bind(name)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+    }
     snapshot(&owned(db, p, id, false).await?, now)
 }
 pub async fn revoke(db: &mut SqliteConnection, p: &Principal, id: &str, now: i64) -> ApiResult<()> {

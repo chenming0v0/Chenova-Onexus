@@ -48,8 +48,8 @@ pub async fn renew(
     let initiator: String = row.get("initiator");
     let target: String = row.get("target");
     // 两端身份和当前凭据在同一请求事务内检查；恢复登记会先撤销旧会话。
-    let peers: i64 = sqlx::query_scalar("SELECT count(*) FROM devices d WHERE d.device_id IN (?,?) AND d.account_id=? AND d.revoked=0 AND EXISTS(SELECT 1 FROM tokens t WHERE t.device_id=d.device_id AND t.account_id=d.account_id AND t.expires_at>?)")
-        .bind(&initiator).bind(&target).bind(&p.account).bind(now).fetch_one(&mut *db).await?;
+    let peers: i64 = sqlx::query_scalar("SELECT count(*) FROM devices d WHERE d.device_id IN (?,?) AND d.revoked=0 AND EXISTS(SELECT 1 FROM tokens t WHERE t.device_id=d.device_id AND t.account_id=d.account_id AND t.expires_at>?)")
+        .bind(&initiator).bind(&target).bind(now).fetch_one(&mut *db).await?;
     if peers != 2 {
         return Err(ApiError::conflict());
     }

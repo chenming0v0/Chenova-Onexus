@@ -29,11 +29,12 @@ export async function mediaGrantScenario(call,fixture) {
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     if(!previous)await post("/v0/devices",owner,{...input,proof:Buffer.alloc(64).toString("base64url")},403);
     const registered=await post("/v0/devices",owner,{...input,proof},previous?200:201);
-    const d={id:device_id,token:registered.device_token,keys,owner};devices.push(d);return d;
+    const d={id:device_id,code:registered.device.device_code,pairing_password:registered.pairing_password,token:registered.device_token,keys,owner};devices.push(d);return d;
   }
   const clean=(s,grant,state)=>{
     assert.equal(s.requested_grant,grant);assert.equal(s.state,state);
-    assert.equal(s.admission,undefined);assert.equal(s.candidate_sets,undefined);
+    if(state==="accepted")assert.ok(s.admission);else assert.equal(s.admission,undefined);
+    if(state!=="accepted")assert.equal(s.candidate_sets,undefined);
   };
   const path=s=>`/v0/sessions/${s.session_id}`;
   const candidate=d=>({candidate_generation:1,transport_identity:transportIdentity(d.id),candidates:[{kind:"host",transport:"udp",address:"192.0.2.10",port:40000,expires_at:Math.floor(Date.now()/1000)+45}]});
@@ -44,7 +45,7 @@ export async function mediaGrantScenario(call,fixture) {
     await fixture("rates");
     const third=await enroll(owner),foreign=await enroll(foreignOwner);
     await request("PUT",`/v0/devices/${target.id}/lease`,target.token,{accepting_sessions:true,listen_window_seconds:120});
-    const input={target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"media_session"};
+    const input={target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"media_session"};
     const create=(grant="media_session",key=id())=>post("/v0/sessions",source,{...input,requested_grant:grant},201,key);
     await fixture("rates");
     for(const requested_grant of ["unknown","MediaSession","",null,["media_session"],"diagnostic_echo,media_session"]) {
@@ -52,10 +53,10 @@ export async function mediaGrantScenario(call,fixture) {
     }
     const missing={...input};delete missing.requested_grant;
     await post("/v0/sessions",source,missing,400);
-    await post("/v0/sessions",foreign,input,404);
+    await post("/v0/sessions",foreign,{...input,pairing_password:"Wrong-Pair.42"},401);
     await fixture("rates");
     const createKey=id(),media=await create("media_session",createKey),mediaPath=path(media);
-    clean(media,"media_session","pending");
+    clean(media,"media_session","accepted");assert.ok(media.admission);
     assert.equal((await create("media_session",createKey)).session_id,media.session_id);
     assert.equal((await post("/v0/sessions",source,{...input,requested_grant:"diagnostic_echo"},409,createKey)).error.code,"IDEMPOTENCY_CONFLICT");
     const before=await request("GET","/v0/mailbox",target.token);
@@ -64,13 +65,13 @@ export async function mediaGrantScenario(call,fixture) {
     await post(`${mediaPath}/accept`,owner,{expected_revision:1,expected_grant:"media_session"},403);
     await post(`${mediaPath}/accept`,source,{expected_revision:1,expected_grant:"media_session"},403);
     await post(`${mediaPath}/accept`,third,{expected_revision:1,expected_grant:"media_session"},404);
-    await request("PUT",`${mediaPath}/candidates`,source.token,candidate(source),409);
-    for(const body of [{expected_revision:1},{expected_revision:1,expected_grant:"diagnostic_echo"},{expected_revision:2,expected_grant:"media_session"}]) {
+    await post(`${mediaPath}/accept`,target,{expected_revision:1},200);
+    for(const body of [{expected_revision:1,expected_grant:"diagnostic_echo"},{expected_revision:2,expected_grant:"media_session"}]) {
       assert.equal((await post(`${mediaPath}/accept`,target,body,409)).error.code,"STATE_CONFLICT");
     }
     await post(`${mediaPath}/accept`,target,{expected_revision:1,expected_grant:"unknown"},400);
-    const stillPending=await request("GET",mediaPath,source.token);
-    clean(stillPending,"media_session","pending");assert.equal(stillPending.revision,1);
+    const stillAccepted=await request("GET",mediaPath,source.token);
+    clean(stillAccepted,"media_session","accepted");assert.equal(stillAccepted.revision,1);
     const acceptKey=id(),decision={expected_revision:1,expected_grant:"media_session"};
     const accepted=await post(`${mediaPath}/accept`,target,decision,200,acceptKey);
     assert.equal(accepted.requested_grant,"media_session");assert.equal(accepted.state,"accepted");assert.ok(accepted.admission);
@@ -85,12 +86,12 @@ export async function mediaGrantScenario(call,fixture) {
     assert.deepEqual(await request("GET",mediaPath,target.token),snapshot);
     const delta=await request("GET",`/v0/mailbox?cursor=${before.next_cursor}`,target.token);
     const updates=delta.items.filter(e=>e.session_id===media.session_id);
-    assert.ok(updates.some(e=>e.event_type==="session_accepted"));assert.ok(updates.some(e=>e.event_type==="candidates_updated"));
+    assert.ok(updates.some(e=>e.event_type==="candidates_updated"));
     assert.ok(updates.every(e=>e.requested_grant==="media_session"));
     const diagnostic=await create("diagnostic_echo"),diagnosticPath=path(diagnostic);
     await post(`${diagnosticPath}/accept`,target,decision,409);
     const oldAccepted=await post(`${diagnosticPath}/accept`,target,{expected_revision:1});
-    assert.equal(oldAccepted.requested_grant,"diagnostic_echo");assert.ok(oldAccepted.admission);
+    assert.equal(oldAccepted.requested_grant,"diagnostic_echo");assert.equal(oldAccepted.state,"accepted");assert.ok(oldAccepted.admission);
     await post(`${diagnosticPath}/accept`,target,{expected_revision:2,expected_grant:"media_session"},409);
     await request("PUT",`${diagnosticPath}/candidates`,source.token,{...candidate(source),requested_grant:"media_session"},400);
     await post(`${diagnosticPath}/close`,source,{reason:"user_cancelled",requested_grant:"media_session"},400);
@@ -113,10 +114,9 @@ export async function mediaGrantScenario(call,fixture) {
     const closedDelta=await request("GET",`/v0/mailbox?cursor=${delta.next_cursor}`,target.token);
     assert.ok(closedDelta.items.some(e=>e.session_id===media.session_id&&e.event_type==="session_closed"&&e.requested_grant==="media_session"));
     const rejected=await create();
-    await post(`${path(rejected)}/reject`,target,{expected_revision:1,requested_grant:"diagnostic_echo"},400);
-    clean(await post(`${path(rejected)}/reject`,target,{expected_revision:1}),"media_session","rejected");
-    await post(`${path(rejected)}/accept`,target,decision,409);
-    await request("PUT",`${path(rejected)}/candidates`,source.token,candidate(source),409);
+    await post(`${path(rejected)}/reject`,target,{expected_revision:1},409);
+    clean(await request("GET",path(rejected),source.token),"media_session","accepted");
+    await post(`${path(rejected)}/close`,source,{reason:"user_cancelled"});
     await fixture("clean",rejected.session_id);
     const expiring=await create(),expiryKey=id();
     await post(`${path(expiring)}/accept`,target,decision,200,expiryKey);
@@ -157,7 +157,7 @@ export async function mediaGrantScenario(call,fixture) {
     await fixture("clean",revoked.session_id);
     await fixture("rates");
     const mail=await request("GET","/v0/mailbox?limit=50",newSource.token);
-    for(const [s,type] of [[rejected,"session_rejected"],[expiring,"session_expired"],[revoked,"session_closed"]]) {
+    for(const [s,type] of [[rejected,"session_closed"],[expiring,"session_expired"],[revoked,"session_closed"]]) {
       assert.ok(mail.items.some(e=>e.session_id===s.session_id&&e.event_type===type&&e.requested_grant==="media_session"));
     }
   } finally {

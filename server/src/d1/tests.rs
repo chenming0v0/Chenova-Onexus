@@ -83,6 +83,7 @@ async fn local_pool() -> SqlitePool {
         include_str!("../../migrations/0002_transport_identity.sql"),
         include_str!("../../migrations/0003_session_grant.sql"),
         include_str!("../../migrations/0004_media_lease.sql"),
+        include_str!("../../migrations/0005_pairing_credentials.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&pool).await.unwrap();
     }
@@ -110,7 +111,7 @@ async fn heartbeat_and_mailbox_make_no_d1_requests_and_revoke_is_atomic() {
     let device = "a".repeat(64);
     let token = crypto::token("d1_").unwrap();
     let account_token = crypto::token("a1_").unwrap();
-    sqlx::query("INSERT INTO devices(device_id,account_id,public_key,display_name,platform,created_at) VALUES(?,'account',?,'host','windows',1)")
+    sqlx::query("INSERT INTO devices(device_id,device_code,pairing_hash,account_id,public_key,display_name,platform,created_at) VALUES(?,'0123456789','test-hash','account',?,'host','windows',1)")
         .bind(&device).bind(crypto::b64(&[1;32])).execute(&pool).await.unwrap();
     for (token, device) in [(&token, Some(device.as_str())), (&account_token, None)] {
         sqlx::query("INSERT INTO tokens VALUES(?,'account',?,?)")
@@ -324,5 +325,34 @@ async fn initial_import_response_loss_can_recover_original_local_accounts() {
             .await
             .is_err()
     );
+    task.abort();
+}
+
+#[tokio::test]
+async fn pairing_credentials_survive_remote_restore_and_password_update() {
+    let (_remote, url, task) = mock().await;
+    let pool = local_pool().await;
+    account(&pool).await;
+    sqlx::query("INSERT INTO devices(device_id,device_code,pairing_hash,account_id,public_key,display_name,platform,created_at) VALUES('device','0123456789','first-hash','account','key','host','windows',1)")
+        .execute(&pool).await.unwrap();
+    let first = Persistence::connect(&pool, client::Client::testing(url.clone()))
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE devices SET pairing_hash='new-hash' WHERE device_id='device'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    first.commit(tx).await.unwrap();
+    let fresh = local_pool().await;
+    Persistence::connect(&fresh, client::Client::testing(url))
+        .await
+        .unwrap();
+    let row = sqlx::query("SELECT device_code,pairing_hash FROM devices WHERE device_id='device'")
+        .fetch_one(&fresh)
+        .await
+        .unwrap();
+    assert_eq!(row.get::<String, _>("device_code"), "0123456789");
+    assert_eq!(row.get::<String, _>("pairing_hash"), "new-hash");
     task.abort();
 }
