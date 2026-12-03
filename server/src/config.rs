@@ -11,6 +11,8 @@ pub struct Config {
     pub tls_cert: String,
     pub tls_key: String,
     pub database: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d1: Option<crate::d1::Config>,
     pub registration_mode: String,
     pub invite_hashes: Vec<String>,
     #[serde(default)]
@@ -66,10 +68,23 @@ impl Config {
         if let Ok(endpoints) = std::env::var("PUNCH_PUBLIC_ENDPOINTS") {
             value.punch_public_endpoints = serde_json::from_str(&endpoints)?;
         }
+        let account = std::env::var("ONEXUS_D1_ACCOUNT_ID").ok();
+        let database = std::env::var("ONEXUS_D1_DATABASE_ID").ok();
+        let token = std::env::var("ONEXUS_D1_API_TOKEN_FILE").ok();
+        if account.is_some() || database.is_some() || token.is_some() {
+            value.d1 = Some(crate::d1::Config {
+                account_id: account.ok_or("缺少 ONEXUS_D1_ACCOUNT_ID")?,
+                database_id: database.ok_or("缺少 ONEXUS_D1_DATABASE_ID")?,
+                api_token_file: token.ok_or("缺少 ONEXUS_D1_API_TOKEN_FILE")?.into(),
+            });
+        }
         value.validate()?;
         Ok(value)
     }
     pub fn validate(&self) -> DeployResult<()> {
+        if let Some(d1) = &self.d1 {
+            d1.validate()?;
+        }
         if origin(&self.https_origin)? != self.https_origin {
             return Err("https_origin 必须规范化".into());
         }

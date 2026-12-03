@@ -200,6 +200,7 @@ async fn initialize_stage(
         tls_cert: cert.to_string_lossy().into_owned(),
         tls_key: key.to_string_lossy().into_owned(),
         database: dir.join("onexus.sqlite3").to_string_lossy().into_owned(),
+        d1: None,
         registration_mode: mode.into(),
         invite_hashes: hashes,
         allowed_origins: Vec::new(),
@@ -265,6 +266,10 @@ pub async fn serve(config: Config) -> DeployResult<()> {
         .map(|p| p.local_addr())
         .transpose()?;
     let pool = store::open(&config).await?;
+    let persistence = match &config.d1 {
+        Some(d1) => Some(crate::d1::Persistence::start(&pool, d1, &config.invite_hashes).await?),
+        None => None,
+    };
     let relay_runtime = match config.relay.as_ref().filter(|r| r.enabled) {
         Some(r) => Some(relay::Runtime::start(r.clone(), &config.database).await?),
         None => None,
@@ -286,7 +291,15 @@ pub async fn serve(config: Config) -> DeployResult<()> {
             }
         })
     });
-    let app = api::router(pool.clone(), config.clone(), relay_runtime.clone());
+    let app = api::router_with_persistence(
+        pool.clone(),
+        config.clone(),
+        relay_runtime.clone(),
+        persistence.clone(),
+    );
+    let handle = axum_server::Handle::new();
+    let maintenance_handle = handle.clone();
+    let maintenance_persistence = persistence.clone();
     let maintenance_pool = pool.clone();
     let maintenance = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
@@ -296,13 +309,30 @@ pub async fn serve(config: Config) -> DeployResult<()> {
                 continue;
             };
             if store::maintain(&mut tx, crypto::now()).await.is_ok() {
-                let _ = tx.commit().await;
+                let _ = crate::d1::commit(tx, maintenance_persistence.as_deref()).await;
+            }
+            if maintenance_persistence
+                .as_ref()
+                .is_some_and(|p| !p.healthy())
+            {
+                maintenance_handle.graceful_shutdown(Some(Duration::from_secs(5)));
+                break;
             }
         }
     });
-    let handle = axum_server::Handle::new();
     let signal_handle = handle.clone();
     let signal = tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            let mut terminate =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("注册 SIGTERM");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {},
+                _ = terminate.recv() => {},
+            }
+        }
+        #[cfg(not(unix))]
         let _ = tokio::signal::ctrl_c().await;
         signal_handle.graceful_shutdown(Some(Duration::from_secs(5)));
     });
@@ -351,6 +381,9 @@ pub async fn serve(config: Config) -> DeployResult<()> {
     pool.close().await;
     drop(lock);
     result?;
+    if persistence.as_ref().is_some_and(|p| !p.healthy()) {
+        return Err("D1 提交状态不确定，服务已停止；重启后恢复".into());
+    }
     Ok(())
 }
 
