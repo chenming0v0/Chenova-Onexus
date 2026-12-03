@@ -4,8 +4,20 @@ import { batch, guard, live, read, sql } from "./db";
 import { fail, json } from "./errors";
 import { body } from "./validation";
 import { ip, rate } from "./rate";
-import type { AccountRow, Context, Principal } from "./types";
-export const accountView = (a: AccountRow) => ({ account_id: a.account_id, username: a.username, created_at: a.created_at });
+import type { AccountRow, Bindings, Context, Principal } from "./types";
+export type AccountSummary = Pick<AccountRow, "account_id" | "username" | "created_at">;
+export const accountView = (a: AccountSummary) => ({ account_id: a.account_id, username: a.username, created_at: a.created_at });
+export const accountSession = (a: AccountSummary, token: string, expires: number) => ({
+  access_token: token, token_type: "Bearer", expires_at: expires, account: accountView(a)
+});
+export function accountTokenBatch(env: Bindings, accountId: string, hash: string, now: number) {
+  const expires = now + 86400;
+  return {expires, statements: [
+    sql(env, "DELETE FROM credentials WHERE account_id=? AND device_id IS NULL AND expires_at<=?", accountId, now),
+    guard(env, "QUOTA_EXCEEDED", "(SELECT COUNT(*) FROM credentials WHERE account_id=? AND device_id IS NULL)<20", accountId),
+    sql(env, "INSERT INTO credentials(token_hash,account_id,expires_at,created_at) VALUES(?,?,?,?)", hash, accountId, expires, now)
+  ]};
+}
 export function registrationMode(c: Context) {
   return c.env.REGISTRATION_MODE === "open" ? "open" : c.env.REGISTRATION_MODE === "invite" ? "invite" : "closed";
 }
@@ -48,12 +60,11 @@ export async function login(c: Context) {
   const row = rows.results[0];
   const ok = await checkPassword(input.password,row?.salt || b64(new Uint8Array(16)),row?.password_hash || b64(new Uint8Array(32)));
   if (!ok || !row || row.state !== "active") fail(401,"INVALID_CREDENTIALS","用户名或密码错误。");
-  const token = await issueToken("a1"), expires = c.now + 86400;
+  const { token, hash } = await issueToken("a1");
+  const { expires, statements } = accountTokenBatch(c.env, row.account_id, hash, c.now);
   await batch(c.env,[guard(c.env,"UNAUTHENTICATED","EXISTS(SELECT 1 FROM accounts WHERE account_id=? AND state='active' AND password_hash=?)",row.account_id,row.password_hash),
-    sql(c.env,"DELETE FROM credentials WHERE account_id=? AND device_id IS NULL AND expires_at<=?",row.account_id,c.now),
-    guard(c.env,"QUOTA_EXCEEDED","(SELECT COUNT(*) FROM credentials WHERE account_id=? AND device_id IS NULL)<20",row.account_id),
-    sql(c.env,"INSERT INTO credentials(token_hash,account_id,expires_at,created_at) VALUES(?,?,?,?)",token.hash,row.account_id,expires,c.now)]);
-  return json({access_token:token.token,token_type:"Bearer",expires_at:expires,account:accountView(row)});
+    ...statements]);
+  return json(accountSession(row, token, expires));
 }
 export async function logout(c: Context) {
   await batch(c.env,[live(c),sql(c.env,"DELETE FROM credentials WHERE token_hash=?",c.principal!.token_hash)]);

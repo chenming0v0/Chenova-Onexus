@@ -148,7 +148,7 @@ def main():
             assert op["operationId"] not in operations
             assert "security" in op and "responses" in op
             operations[op["operationId"]] = {"method": method.upper(), "path": path}
-    assert len(operations) == 28
+    assert len(spec["paths"]) == 27 and len(operations) == 33
     for value in walk(spec):
         if not isinstance(value, dict):
             continue
@@ -182,7 +182,7 @@ def main():
         assert b"\r" not in path.read_bytes(), f"行尾必须为 LF: {path}"
     js = (ROOT / "webui/app.js").read_text(encoding="utf-8")
     assert not any(x in js for x in ("innerHTML", "localStorage", "sessionStorage"))
-    print("OpenAPI 静态检查通过：22 路径 / 28 操作，引用、路由、派生文件和 Web UI 同步。")
+    print(f"OpenAPI 静态检查通过：{len(spec['paths'])} 路径 / {len(operations)} 操作，引用、路由、派生文件和 Web UI 同步。")
 
 if __name__ == "__main__":
     main()

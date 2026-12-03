@@ -54,6 +54,14 @@
     },
     {
       "operation_ids": [
+        "create_qr_login"
+      ],
+      "key": "ip",
+      "limit": 5,
+      "window_seconds": 60
+    },
+    {
+      "operation_ids": [
         "create_device_challenge",
         "register_device"
       ],
@@ -275,6 +283,309 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/qr_login": {
+      "post": {
+        "operationId": "create_qr_login",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "accounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/QrLoginCreatedResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/qr_login/{request_id}": {
+      "get": {
+        "operationId": "preview_qr_login",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "accounts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QrLoginRequestId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/QrLoginPreviewResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/qr_login/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_qr_login",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "account_bearer": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "accounts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QrLoginRequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginApproveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/QrLoginApprovedResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/qr_login/{request_id}/poll": {
+      "post": {
+        "operationId": "poll_qr_login",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "accounts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QrLoginRequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/QrLoginPollResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMedia"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/v0/auth/qr_login/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_qr_login",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-implementation-status": "implemented",
+        "x-release-phase": "base",
+        "x-implementations": [
+          "cf_edge"
+        ],
+        "x-capability": "accounts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QrLoginRequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/QrLoginCancelledResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
           },
           "413": {
             "$ref": "#/components/responses/TooLarge"
@@ -1761,6 +2072,14 @@
           "$ref": "#/components/schemas/ObjectId"
         }
       },
+      "QrLoginRequestId": {
+        "name": "request_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ObjectId"
+        }
+      },
       "Cursor": {
         "name": "cursor",
         "in": "query",
@@ -2381,6 +2700,91 @@
             }
           }
         }
+      },
+      "QrLoginCreatedResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QrLoginCreated"
+            }
+          }
+        }
+      },
+      "QrLoginPreviewResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QrLoginPreview"
+            }
+          }
+        }
+      },
+      "QrLoginApprovedResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QrLoginApproved"
+            }
+          }
+        }
+      },
+      "QrLoginPollResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QrLoginPoll"
+            }
+          }
+        }
+      },
+      "QrLoginCancelledResponse": {
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QrLoginCancelled"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -2577,6 +2981,181 @@
           },
           "account": {
             "$ref": "#/components/schemas/Account"
+          }
+        }
+      },
+      "QrLoginDeviceName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])"
+      },
+      "QrLoginClaimSecret": {
+        "type": "string",
+        "minLength": 43,
+        "maxLength": 43,
+        "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+      },
+      "QrLoginVerificationCode": {
+        "type": "string",
+        "minLength": 6,
+        "maxLength": 6,
+        "pattern": "^[0-9]{6}$"
+      },
+      "QrLoginCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_name"
+        ],
+        "properties": {
+          "device_name": {
+            "$ref": "#/components/schemas/QrLoginDeviceName"
+          }
+        }
+      },
+      "QrLoginApproveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_id",
+          "verification_code"
+        ],
+        "properties": {
+          "account_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "verification_code": {
+            "$ref": "#/components/schemas/QrLoginVerificationCode"
+          }
+        }
+      },
+      "QrLoginClaimRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_secret"
+        ],
+        "properties": {
+          "claim_secret": {
+            "$ref": "#/components/schemas/QrLoginClaimSecret"
+          }
+        }
+      },
+      "QrLoginCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "claim_secret",
+          "verification_code",
+          "expires_at",
+          "poll_interval_seconds"
+        ],
+        "properties": {
+          "request_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "claim_secret": {
+            "$ref": "#/components/schemas/QrLoginClaimSecret"
+          },
+          "verification_code": {
+            "$ref": "#/components/schemas/QrLoginVerificationCode"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "poll_interval_seconds": {
+            "type": "integer",
+            "const": 5
+          }
+        }
+      },
+      "QrLoginPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "device_name",
+          "verification_code",
+          "expires_at",
+          "account"
+        ],
+        "properties": {
+          "request_id": {
+            "$ref": "#/components/schemas/ObjectId"
+          },
+          "device_name": {
+            "$ref": "#/components/schemas/QrLoginDeviceName"
+          },
+          "verification_code": {
+            "$ref": "#/components/schemas/QrLoginVerificationCode"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          }
+        }
+      },
+      "QrLoginApproved": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "approved"
+          }
+        }
+      },
+      "QrLoginPoll": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "pending"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "login"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "const": "complete"
+              },
+              "login": {
+                "$ref": "#/components/schemas/AccountSession"
+              }
+            }
+          }
+        ]
+      },
+      "QrLoginCancelled": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "cancelled"
           }
         }
       },
