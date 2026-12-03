@@ -17,6 +17,26 @@ export const operations = {
     "method": "POST",
     "path": "/v0/auth/login"
   },
+  "create_qr_login": {
+    "method": "POST",
+    "path": "/v0/auth/qr_login"
+  },
+  "preview_qr_login": {
+    "method": "GET",
+    "path": "/v0/auth/qr_login/{request_id}"
+  },
+  "approve_qr_login": {
+    "method": "POST",
+    "path": "/v0/auth/qr_login/{request_id}/approve"
+  },
+  "poll_qr_login": {
+    "method": "POST",
+    "path": "/v0/auth/qr_login/{request_id}/poll"
+  },
+  "cancel_qr_login": {
+    "method": "POST",
+    "path": "/v0/auth/qr_login/{request_id}/cancel"
+  },
   "logout": {
     "method": "POST",
     "path": "/v0/auth/logout"

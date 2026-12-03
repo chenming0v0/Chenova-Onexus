@@ -30,8 +30,10 @@ export function valid(s: Schema, v: unknown): boolean {
   }
   return true;
 }
-export function validate(name: string, v: unknown) {
-  if (!valid(resolve(`#/components/schemas/${name}`), v)) fail(400, "INVALID_REQUEST", "请求字段不符合接口契约。");
+export function validate(name: string, v: unknown, invalidStatus: 400 | 404 = 400) {
+  if (valid(resolve(`#/components/schemas/${name}`), v)) return;
+  if (invalidStatus === 404) fail(404, "NOT_FOUND");
+  fail(400, "INVALID_REQUEST", "请求字段不符合接口契约。");
 }
 // JSON.parse 不报告重复键；在解析前扫描嵌套对象和转义键。
 export function parseJson(text: string): unknown {
@@ -55,7 +57,7 @@ export function parseJson(text: string): unknown {
   try { value(0); ws(); if (i !== text.length) throw Error(); return JSON.parse(text); }
   catch { return fail(400, "INVALID_REQUEST", "JSON 无效或存在重复键。"); }
 }
-export async function body<T>(request: Request, schema: string): Promise<T> {
+export async function body<T>(request: Request, schema: string, invalidStatus: 400 | 404 = 400): Promise<T> {
   const media = request.headers.get("content-type") || "";
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(media) || ![null,"identity"].includes(request.headers.get("content-encoding"))) fail(415, "UNSUPPORTED_MEDIA_TYPE");
   const reader = request.body?.getReader(); const parts: Uint8Array[] = []; let length = 0;
@@ -72,7 +74,7 @@ export async function body<T>(request: Request, schema: string): Promise<T> {
   if (schema === "SessionCreateRequest" && result && typeof result === "object" && "wire_version" in result && typeof result.wire_version === "string" && result.wire_version !== "ornova/0.2") {
     validate(schema, { ...result, wire_version: "ornova/0.2" }); fail(422, "UNSUPPORTED_PROTOCOL");
   }
-  validate(schema, result); return result as T;
+  validate(schema, result, invalidStatus); return result as T;
 }
 export function displayName(name: string) { if (new TextEncoder().encode(name).length > 128) fail(400,"INVALID_REQUEST","设备名超过 128 字节。"); }
 export function pageSize(url: URL) {

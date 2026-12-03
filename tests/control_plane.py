@@ -108,6 +108,8 @@ def check(h):
     h.request("POST", media_path + "/punch_grants",
               {"probe_public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
               restored["token"], status=503, code="PUNCH_UNAVAILABLE")
-    expected = {op["operationId"] for methods in h.spec["paths"].values() for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")}
+    expected = {op["operationId"] for methods in h.spec["paths"].values()
+                for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")
+                and ("rust_server" in op["x-implementations"] or op["operationId"] == "issue_punch_grant")}
     assert len(expected) == 28 and expected <= h.covered, "28 个操作覆盖不完整"
     return a, restored, target

@@ -29,9 +29,10 @@ def operations():
 
 def static(spec_path):
     spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
+    # Rust 保留打洞入口以返回既定的 503，即使契约将可用能力标为 CF 专属。
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
-                and op["operationId"] not in ("change_password", "allocate_relay", "get_admin_status", "set_account_state", "set_relay_enabled")}
+                and ("rust_server" in op["x-implementations"] or op["operationId"] == "issue_punch_grant")}
     assert len(expected) == 28 and operations() == expected, "28 操作与共享 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
     files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
