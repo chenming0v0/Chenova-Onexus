@@ -24,6 +24,8 @@ const TABLES: &[(&str, &[&str])] = &[
         "devices",
         &[
             "device_id",
+            "device_code",
+            "pairing_hash",
             "account_id",
             "public_key",
             "display_name",
@@ -47,6 +49,19 @@ fn object(columns: &[&str], prefix: &str) -> String {
 pub async fn install(db: &mut SqliteConnection) -> DeployResult<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS d1_pending(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT,PRIMARY KEY(kind,id))").execute(&mut *db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS d1_local(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision TEXT NOT NULL)").execute(&mut *db).await?;
+    let old: Option<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='d1_devices_UPDATE'",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    let upgrade = old.is_some_and(|sql| !sql.contains("pairing_hash"));
+    if upgrade {
+        for event in ["INSERT", "UPDATE", "DELETE"] {
+            sqlx::query(&format!("DROP TRIGGER IF EXISTS d1_devices_{event}"))
+                .execute(&mut *db)
+                .await?;
+        }
+    }
     for &(table, columns) in TABLES {
         let key = columns[0];
         let body = object(columns, "NEW.");
@@ -71,6 +86,16 @@ pub async fn install(db: &mut SqliteConnection) -> DeployResult<()> {
             };
             sqlx::query(&format!("CREATE TRIGGER IF NOT EXISTS {name} AFTER {event} ON {table}{when} BEGIN INSERT INTO d1_pending VALUES ('{table}',CAST({id} AS TEXT),{value}) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body; END"))
                 .execute(&mut *db).await?;
+        }
+    }
+    if upgrade {
+        for record in seed(db)
+            .await?
+            .into_iter()
+            .filter(|r| r["kind"] == "devices")
+        {
+            sqlx::query("INSERT INTO d1_pending VALUES('devices',?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body")
+                .bind(record["id"].as_str()).bind(record["body"].to_string()).execute(&mut *db).await?;
         }
     }
     Ok(())
