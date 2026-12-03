@@ -13,8 +13,8 @@ export function expireStatement(c:Context,scope:string,...params:(string|number)
 export async function session(c:Context,id:string) {
   const device=c.principal!.device_id!;
   const result=await batch<SessionRow>(c.env,[live(c),expireStatement(c,"session_id=? AND (initiator_id=? OR target_id=?)",id,device,device),
-    sql(c.env,`SELECT * FROM sessions WHERE session_id=? AND account_id=? AND (initiator_id=? OR target_id=?)
-      AND (terminal_at IS NULL OR terminal_at>?)`,id,c.principal!.account_id,device,device,c.now-300)]);
+    sql(c.env,`SELECT * FROM sessions WHERE session_id=? AND (initiator_id=? OR target_id=?)
+      AND (terminal_at IS NULL OR terminal_at>?)`,id,device,device,c.now-300)]);
   if(!result[2].results.length) fail(404,"NOT_FOUND");return result[2].results[0];
 }
 export function sessionView(s:SessionRow,now:number) {

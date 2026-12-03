@@ -63,13 +63,12 @@ it("只有端点没有密钥仍然 503", async () => {
   expect(result.value.error.code).toBe("PUNCH_UNAVAILABLE");
 });
 
-it("未批准的会话不能申请", async () => {
+it("自动授权的会话可以申请打洞", async () => {
   const { source, target } = await pair();
   const session = (await create(source, target)).value;
   const result = await call("POST", `/v0/sessions/${session.session_id}/punch_grants`, source.token,
     { probe_public_key: PROBE }, { PUNCH_UDP_ENDPOINTS: JSON.stringify(ENDPOINTS), PUNCH_TICKET_SECRET: SECRET });
-  expect(result.status).toBe(409);
-  expect(result.value.error.code).toBe("STATE_CONFLICT");
+  expect(result.status).toBe(200);
 });
 
 it("已批准会话签发 30 秒授权票据且永不带中继权限", async () => {

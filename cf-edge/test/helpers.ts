@@ -26,6 +26,7 @@ export async function api(method:string,path:string,token?:string,data?:unknown,
   if(key)headers["Idempotency-Key"]=key;
   const response=await exports.default.fetch(`https://onexus.test${path}`,{method,headers,body:data===undefined?undefined:JSON.stringify(data)});
   const value=response.status===204?undefined:await response.json() as any;
+
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   if(response.status===401)expect(response.headers.get("WWW-Authenticate")).toContain("Bearer");
   if(response.status===429)expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
@@ -54,11 +55,11 @@ export async function registration(token:string,who=identity()) {
 }
 export async function device(token:string) {
   const r=await registration(token);const result=await api("POST","/v0/devices",token,r.input);expect(result.status).toBe(201);
-  return {token:result.value.device_token as string,id:r.person.device_id,person:r.person};
+  return {token:result.value.device_token as string,id:r.person.device_id,code:result.value.device.device_code as string,pairing_password:result.value.pairing_password as string,person:r.person};
 }
 export async function listening(d:{id:string;token:string}) {
   const result=await api("PUT",`/v0/devices/${d.id}/lease`,d.token,{accepting_sessions:true,listen_window_seconds:120});expect(result.status).toBe(200);return result.value;
 }
 export async function pair() {const a=await account(),source=await device(a.token),target=await device(a.token);await listening(target);return {a,source,target};}
-export const create=(source:{token:string},target:{id:string},key=objectId())=>api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},key);
+export const create=(source:{token:string},target:{code:string;pairing_password:string},key=objectId())=>api("POST","/v0/sessions",source.token,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},key);
 export async function expireToken(token:string) {await env.DB.prepare("UPDATE credentials SET expires_at=0 WHERE token_hash=?").bind(await sha(token)).run();}

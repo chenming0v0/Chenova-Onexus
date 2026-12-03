@@ -46,7 +46,7 @@ def static(spec_path):
     db = sqlite3.connect(":memory:")
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
     db.executescript((ROOT / "deploy/d1/schema.sql").read_text(encoding="utf-8"))
     local_source = (ROOT / "server/src/d1/local.rs").read_text(encoding="utf-8")
     for statement in re.findall(r'query\("(CREATE TABLE[^"\n]+)"\)', local_source):

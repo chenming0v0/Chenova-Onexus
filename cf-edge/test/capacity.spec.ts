@@ -22,7 +22,7 @@ it("D1 持续 60 会话/分钟超过旧 cron 速率，创建回收使存量稳�
     const now=base+elapsed;
     if(elapsed%30===0)expect((await request(target,"PUT",`/v0/devices/${target.id}/lease`,{accepting_sessions:true,listen_window_seconds:120},now)).status).toBe(200);
     for(const source of sources){
-      const created=await request(source,"POST","/v0/sessions",{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},now);
+      const created=await request(source,"POST","/v0/sessions",{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},now);
       expect(created.status).toBe(201);
       const {session_id}=await created.json() as {session_id:string};
       expect((await request(source,"POST",`/v0/sessions/${session_id}/close`,{reason:"coordination_complete"},now)).status).toBe(200);

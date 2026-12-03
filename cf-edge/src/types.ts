@@ -13,7 +13,7 @@ export interface Bindings {
 export interface Principal { kind: "account" | "device"; account_id: string; device_id: string | null; token_hash: string }
 export interface Context { env: Bindings; request: Request; url: URL; now: number; requestId: string; principal?: Principal }
 export interface AccountRow { account_id: string; username: string; created_at: number; salt: string; password_hash: string; state: string }
-export interface DeviceRow { device_id: string; account_id: string; public_key: string; fingerprint: string; display_name: string; platform: string; created_at: number; revoked_at: number | null; lease_expires_at: number; listening_until: number; polling_until: number; pruned_through: string }
+export interface DeviceRow { device_id: string; device_code: string; pairing_salt: string | null; pairing_hash: string | null; account_id: string; public_key: string; fingerprint: string; display_name: string; platform: string; created_at: number; revoked_at: number | null; lease_expires_at: number; listening_until: number; polling_until: number; pruned_through: string }
 export interface IdentityInput { algorithm: "Ed25519"; public_key: string }
 export interface DeviceTransportIdentity { profile:"quic-v1-x509/1"; root_certificate_der:string; root_certificate_sha256:string; server_name:string }
 export interface Candidate { kind: "host" | "srflx" | "relay"; transport: "udp"; address: string; port: number; expires_at: number }

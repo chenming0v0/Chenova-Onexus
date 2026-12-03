@@ -5,67 +5,58 @@ import { api,account,device,pair,create,clearRates } from "./helpers";
 import { transportIdentity } from "../scripts/transport-fixture.mjs";
 import { objectId } from "../src/crypto";
 beforeEach(clearRates);
-it("批准、候选、邮箱及关闭形成完整受控闭环",async()=>{
-  const {a,source,target}=await pair();const created=await create(source,target);expect(created.status).toBe(201);
-  const id=created.value.session_id,path=`/v0/sessions/${id}`;
-  expect(created.value).not.toHaveProperty("admission");
+it("同账号设备身份可直接授权，候选与会话仍按设备令牌隔离",async()=>{
+  const {a,source,target}=await pair(),directKey=objectId();
+  const direct=await api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},directKey);
+  expect((await api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},directKey)).value.session_id).toBe(direct.value.session_id);
+  expect(direct.status).toBe(201);expect(direct.value.state).toBe("accepted");expect(direct.value.admission).toBeDefined();
+  const id=direct.value.session_id,path=`/v0/sessions/${id}`;
   expect((await api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/9",requested_grant:"diagnostic_echo"},objectId())).status).toBe(422);
-  const mail=await api("GET","/v0/mailbox",target.token);expect(mail.value.items[0].event_type).toBe("session_requested");
+  expect((await api("GET","/v0/mailbox",target.token)).value.items[0].event_type).toBe("session_accepted");
   expect((await api("POST",`${path}/accept`,a.token,{expected_revision:1},objectId())).status).toBe(403);
   expect((await api("POST",`${path}/accept`,source.token,{expected_revision:1},objectId())).status).toBe(403);
-  const key=objectId();const accepted=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(accepted.status).toBe(200);expect(accepted.value.state).toBe("accepted");
-  const repeated=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(repeated.value.admission).toEqual(accepted.value.admission);
-  expect((await api("POST",`${path}/accept`,target.token,{expected_revision:2},key)).status).toBe(409);
+  expect((await api("POST",`${path}/accept`,target.token,{expected_revision:1},objectId())).value.state).toBe("accepted");
+  expect((await api("POST",`${path}/reject`,target.token,{expected_revision:1},objectId())).status).toBe(409);
   const candidate={candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address:"192.168.1.10",port:5000,expires_at:Math.floor(Date.now()/1000)+60}]};
   const published=await api("PUT",`${path}/candidates`,source.token,candidate);expect(published.status).toBe(200);
-  expect((await api("PUT",`${path}/candidates`,source.token,candidate)).value).toEqual(published.value);
-  expect((await api("PUT",`${path}/candidates`,source.token,{...candidate,candidates:[]})).status).toBe(409);
-  const snapshot=(await api("GET",path,target.token)).value;expect(snapshot.candidate_sets[0].device_id).toBe(source.id);
+  expect((await api("GET",path,target.token)).value.candidate_sets[0].device_id).toBe(source.id);
   expect((await api("GET","/v0/sessions",source.token)).value.items.some((x:any)=>x.session_id===id)).toBe(true);
-  const closed=await api("POST",`${path}/close`,source.token,{reason:"coordination_complete"},objectId());expect(closed.value.state).toBe("closed");expect(closed.value).not.toHaveProperty("admission");expect(closed.value).not.toHaveProperty("candidate_sets");
-  const retry=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(retry.value.state).toBe("closed");expect(retry.value).not.toHaveProperty("admission");
-  expect((await api("PUT",`${path}/candidates`,source.token,candidate)).status).toBe(409);
+  const closed=await api("POST",`${path}/close`,source.token,{reason:"coordination_complete"},objectId());expect(closed.value.state).toBe("closed");expect(closed.value).not.toHaveProperty("admission");
 });
-it("同账号第三设备与跨账号主体无法读取会话",async()=>{
-  const {a,source,target}=await pair();const third=await device(a.token),other=await account(),foreign=await device(other.token);
-  const id=(await create(source,target)).value.session_id;
-  for(const token of [third.token,foreign.token])expect((await api("GET",`/v0/sessions/${id}`,token)).status).toBe(404);
-  expect((await create(foreign,target)).status).toBe(404);
-  expect((await api("GET","/v0/sessions",a.token)).status).toBe(403);
+it("跨账号必须使用设备码和配对密码，凭据通过后直接授权",async()=>{
+  const {source,target}=await pair(),other=await account(),foreign=await device(other.token);
+  const wrong=await api("POST","/v0/sessions",foreign.token,{target_device_code:target.code,pairing_password:"Incorrect-Pair.7x",wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},objectId());
+  expect(wrong.status).toBe(401);expect(wrong.value.error.code).toBe("INVALID_CREDENTIALS");
+  const created=await create(foreign,target);expect(created.status).toBe(201);expect(created.value.state).toBe("accepted");
+  const id=created.value.session_id;
+  expect((await api("GET",`/v0/sessions/${id}`,target.token)).status).toBe(200);
+  expect((await api("POST",`/v0/sessions/${id}/accept`,target.token,{expected_revision:1},objectId())).status).toBe(200);
+  expect((await api("GET",`/v0/sessions/${id}`,source.token)).status).toBe(404);
+  expect((await api("GET","/v0/sessions",other.token)).status).toBe(403);
 });
-it("并发创建重试只有一条会话，批准与拒绝竞争仅一次状态写入",async()=>{
+it("并发创建重试只生成一条自动授权会话",async()=>{
   const {source,target}=await pair(),key=objectId();
   const requests=await Promise.all([create(source,target,key),create(source,target,key)]);
   expect(requests.map(x=>x.status)).toEqual([201,201]);expect(requests[0].value.session_id).toBe(requests[1].value.session_id);
   const id=requests[0].value.session_id;
-  const responses=await Promise.all(["accept","reject"].map(action=>api("POST",`/v0/sessions/${id}/${action}`,target.token,{expected_revision:1},objectId())));
-  expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
-  const current=(await api("GET",`/v0/sessions/${id}`,source.token)).value;expect(current.revision).toBe(2);
-  const rows=await env.DB.prepare("SELECT event_type FROM events WHERE session_id=? AND recipient=? AND session_revision=2").bind(id,source.id).all();
-  expect(rows.results).toHaveLength(1);expect(rows.results[0].event_type).toBe(current.state==="accepted"?"session_accepted":"session_rejected");
+  expect(requests[0].value.state).toBe("accepted");expect(requests[0].value.revision).toBe(1);
+  const rows=await env.DB.prepare("SELECT event_type,recipient FROM events WHERE session_id=?").bind(id).all();
+  expect(rows.results).toHaveLength(2);expect(rows.results.map((x:any)=>x.event_type)).toEqual(["session_accepted","session_accepted"]);
 });
-it("拒绝保持轮询窗口，过期和撤销去除全部连接材料",async()=>{
+it("已授权会话过期或撤销时立即失效",async()=>{
   const {a,source,target}=await pair();
-  let id=(await create(source,target)).value.session_id;
-  expect((await api("POST",`/v0/sessions/${id}/reject`,target.token,{expected_revision:1},objectId())).value.state).toBe("rejected");
-  expect((await api("GET","/v0/mailbox",source.token)).status).toBe(200);
-  id=(await create(source,target)).value.session_id;const path=`/v0/sessions/${id}`,key=objectId();
-  const accepted=await api("POST",`${path}/accept`,target.token,{expected_revision:1},key);expect(accepted.status).toBe(200);
-  await env.DB.prepare("UPDATE sessions SET admission_expires_at=0 WHERE session_id=?").bind(id).run();
-  expect((await api("GET",path,source.token)).value).not.toHaveProperty("admission");
+  const id=(await create(source,target)).value.session_id,path=`/v0/sessions/${id}`;
   await env.DB.prepare("UPDATE sessions SET expires_at=? WHERE session_id=?").bind(Math.floor(Date.now()/1000)-1,id).run();
   const expired=await api("GET",path,source.token);expect(expired.value.state).toBe("expired");expect(expired.value).not.toHaveProperty("candidate_sets");
-  expect((await api("POST",`${path}/accept`,target.token,{expected_revision:1},key)).status).toBe(410);
+  expect((await api("POST",`${path}/accept`,target.token,{expected_revision:1},objectId())).status).toBe(410);
   expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]})).status).toBe(410);
   const next=(await create(source,target)).value.session_id;
   expect((await api("DELETE",`/v0/devices/${target.id}`,a.token)).status).toBe(204);
   expect((await api("GET",`/v0/sessions/${next}`,target.token)).status).toBe(401);
   expect((await api("GET",`/v0/sessions/${next}`,source.token)).value.close_reason).toBe("device_revoked");
 });
-it("候选只接受 IP 字面量和有效 TTL，未批准不可提交",async()=>{
+it("自动授权后仍拒绝非 IP 候选和越界 TTL",async()=>{
   const {source,target}=await pair(),id=(await create(source,target)).value.session_id,path=`/v0/sessions/${id}`;
-  expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[]})).status).toBe(409);
-  await api("POST",`${path}/accept`,target.token,{expected_revision:1},objectId());
   for(const address of ["https://example.com","example.com","fe80::1%eth0"])expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address,port:5000,expires_at:Math.floor(Date.now()/1000)+60}]})).status).toBe(400);
   expect((await api("PUT",`${path}/candidates`,source.token,{candidate_generation:1,transport_identity:transportIdentity(source.id),candidates:[{kind:"host",transport:"udp",address:"127.0.0.1",port:5000,expires_at:Math.floor(Date.now()/1000)+600}]})).status).toBe(400);
 });

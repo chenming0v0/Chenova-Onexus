@@ -7,16 +7,13 @@ use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
 pub async fn visible(db: &mut SqliteConnection, p: &Principal, id: &str) -> ApiResult<SqliteRow> {
     let device = p.device_only()?;
     input::identifier(id, 32)?;
-    sqlx::query(
-        "SELECT * FROM sessions WHERE session_id=? AND account_id=? AND (initiator=? OR target=?)",
-    )
-    .bind(id)
-    .bind(&p.account)
-    .bind(device)
-    .bind(device)
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(ApiError::missing)
+    sqlx::query("SELECT * FROM sessions WHERE session_id=? AND (initiator=? OR target=?)")
+        .bind(id)
+        .bind(device)
+        .bind(device)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(ApiError::missing)
 }
 pub fn live(row: &SqliteRow, now: i64) -> ApiResult<()> {
     if row.get::<String, _>("state") == "expired" || row.get::<i64, _>("expires_at") <= now {
@@ -93,8 +90,8 @@ pub async fn list(
     let (time, id) = c
         .map(|c| (c.time, c.position))
         .unwrap_or((0, String::new()));
-    let rows=sqlx::query("SELECT * FROM sessions WHERE account_id=? AND (initiator=? OR target=?) AND (created_at>? OR (created_at=? AND session_id>?)) ORDER BY created_at,session_id LIMIT ?")
-        .bind(&p.account).bind(device).bind(device).bind(time).bind(time).bind(id).bind(page.limit+1).fetch_all(&mut *db).await?;
+    let rows=sqlx::query("SELECT * FROM sessions WHERE (initiator=? OR target=?) AND (created_at>? OR (created_at=? AND session_id>?)) ORDER BY created_at,session_id LIMIT ?")
+        .bind(device).bind(device).bind(time).bind(time).bind(id).bind(page.limit+1).fetch_all(&mut *db).await?;
     let mut items = Vec::new();
     for row in rows.iter().take(page.limit as usize) {
         items.push(snapshot(db, row, now).await?);
