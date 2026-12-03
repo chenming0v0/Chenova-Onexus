@@ -25,7 +25,7 @@ export async function mediaLeaseScenario(call,fixture) {
     for(const key of ["media_lease","admission","candidate_sets","coordination_expires_at"])assert.equal(s[key],undefined);
   };
   async function account() {
-    const username=`lease_${id().slice(0,18)}`,password=`strong-${id()}`;
+    const username=`lease_${id().slice(0,18)}`,password=`Strong-${id()}`;
     await request("POST","/v0/auth/register",undefined,{username,password},201);
     return {token:(await request("POST","/v0/auth/login",undefined,{username,password})).access_token};
   }

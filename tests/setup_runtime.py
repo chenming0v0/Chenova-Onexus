@@ -58,7 +58,7 @@ def check(binary, root, temp):
     assert before == {p.name: p.read_bytes() for p in data.iterdir() if p.is_file()}
 
     data = temp / "wizard"
-    secret = "tui-secret-" + uuid.uuid4().hex
+    secret = "Tui-secret-" + uuid.uuid4().hex
     child, output = terminal(binary)
     choose(child, "部署方式")
     answer(child, "私有状态目录", str(data))
@@ -70,7 +70,7 @@ def check(binary, root, temp):
     answer(child, "导入已有CA证书链与私钥？", "n")
     choose(child, "下一步")
     answer(child, "本实例用户名", "wizard_user")
-    answer(child, "密码（12–128字符，不显示）", secret)
+    answer(child, "密码（10–128字符；新账号须含大写、小写、英文符号，不显示）", secret)
     answer(child, "再次输入密码", secret)
     finish(child)
     assert secret not in output.getvalue(), "密码被终端回显"

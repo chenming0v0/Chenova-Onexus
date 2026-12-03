@@ -48,7 +48,7 @@ class Harness:
         self.log = (self.temp / "server.log").open("wb")
         self.spec = yaml.safe_load((self.root / "openapi.yaml").read_text(encoding="utf-8"))
         self.covered = set()
-        self.password = "ci-password-" + uuid.uuid4().hex
+        self.password = "Ci-password-" + uuid.uuid4().hex
         self.command(self.setup, "--help")
         self.command(self.server, "--version")
         self.command(self.setup, "init", "--no-relay", "--data-dir", self.data, "--url", self.origin,

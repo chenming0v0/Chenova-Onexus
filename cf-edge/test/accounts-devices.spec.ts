@@ -19,7 +19,7 @@ it("默认关闭注册；邀请码只能被一个并发事务消费",async()=>{
   const send=(mode:string|undefined,input:unknown)=>worker.fetch(new Request("https://onexus.test/v0/auth/register",{method:"POST",headers:{"Content-Type":"application/json","CF-Connecting-IP":"192.0.2.3"},body:JSON.stringify(input)}),{...env,REGISTRATION_MODE:mode});
   expect((await send(undefined,{})).status).toBe(403);
   const invite="invite-test-"+objectId();await env.DB.prepare("INSERT INTO invites(code_hash,expires_at) VALUES(?,?)").bind(await sha(invite),Math.floor(Date.now()/1000)+60).run();
-  const responses=await Promise.all([1,2].map(i=>send("invite",{username:`invite_${objectId().slice(0,10)}_${i}`,password:"invite-password-123",invite_code:invite})));
+  const responses=await Promise.all([1,2].map(i=>send("invite",{username:`invite_${objectId().slice(0,10)}_${i}`,password:"Invite-password-123",invite_code:invite})));
   expect(responses.map(x=>x.status).sort()).toEqual([201,403]);
 });
 it("真实 Ed25519 持钥证明、字段绑定、挑战单次消费与恢复撤销旧令牌",async()=>{
@@ -50,7 +50,7 @@ it("跨账户设备拒绝、租约及挑战 TTL",async()=>{
   expect((await api("POST","/v0/devices",a.token,proof.input)).status).toBe(410);
 });
 it("入口拒绝重复键、额外私钥、超限正文、HTTP 与非白名单 CORS",async()=>{
-  for(const [body,status] of [['{"username":"abc","username":"def","password":"long-password"}',400],[JSON.stringify({username:"abc",password:"long-password",private_key:"no"}),400],[" ".repeat(16385),413]] as const){
+  for(const [body,status] of [['{"username":"abc","username":"def","password":"Long-password"}',400],[JSON.stringify({username:"abc",password:"Long-password",private_key:"no"}),400],[" ".repeat(16385),413]] as const){
     const r=await exports.default.fetch("https://onexus.test/v0/auth/register",{method:"POST",headers:{"Content-Type":"application/json"},body});expect(r.status).toBe(status);
   }
   expect((await exports.default.fetch("http://onexus.test/v0/health")).status).toBe(400);

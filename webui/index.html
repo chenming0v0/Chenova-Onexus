@@ -21,7 +21,8 @@
     <p id="notice" class="notice" role="status" aria-live="polite">等待连接控制面。</p>
     <div class="columns">
       <section class="panel" aria-labelledby="account-heading"><div class="section-title"><h2 id="account-heading">我的账号</h2><span id="account-state" class="muted">未登录</span></div>
-        <form id="login-form"><label for="username">用户名<input id="username" autocomplete="username" pattern="[a-z0-9_]{3,32}" minlength="3" maxlength="32" required></label><label for="password">密码<input id="password" type="password" autocomplete="current-password" minlength="12" required></label><label for="invite-code">注册邀请码（需要时填写）<input id="invite-code" type="password" autocomplete="off"></label><button type="submit" id="login" disabled>登录</button><button type="button" id="register" class="secondary" disabled>注册本实例账号</button></form>
+        <form id="login-form"><label for="username">用户名<input id="username" autocomplete="username" pattern="[a-z0-9_]{3,32}" minlength="3" maxlength="32" required></label><label for="password">密码<input id="password" type="password" autocomplete="current-password" minlength="10" aria-describedby="registration-rules" required></label><label for="invite-code">注册邀请码（需要时填写）<input id="invite-code" type="password" autocomplete="off"></label><button type="submit" id="login" disabled>登录</button><button type="button" id="register" class="secondary" disabled>注册本实例账号</button></form>
+        <p id="registration-rules" class="hint">注册密码须为 10–128 位，包含大写字母、小写字母和英文符号（如 .、!）；不强制数字。</p>
         <button type="button" id="logout" class="secondary" hidden>退出当前账号</button><p class="hint">凭据仅保留在当前页面内存，刷新或切换服务后需重新登录。</p>
       </section>
       <section class="panel" aria-labelledby="sessions-heading"><div class="section-title"><h2 id="sessions-heading">设备会话</h2><button id="refresh-sessions" type="button" class="text-button" disabled>刷新</button></div>

@@ -36,4 +36,25 @@ context.test.state.accountToken="account-two";context.test.state.deviceToken="de
 const logout=get("logout").onclick();
 assert.equal(context.test.state.accountToken,"");assert.equal(context.test.state.deviceToken,"");assert.equal(get("relay-credential").textContent,"");
 reply("https://two.example","/v0/auth/logout",{});await logout;
+// 直接操作页面注册按钮，校验错误保留草稿，合规输入才发送请求。
+for(const [username,password] of [["辰林","Abcdefghi!"],["alice","Abcdefgh!"],["alice","abcdefghi!"],["alice","ABCDEFGHI!"],["alice","Abcdefghij"]]){
+  get("username").value=username;get("password").value=password;
+  const before=pending.length;
+  await get("register").onclick();
+  assert.equal(pending.length,before);assert.equal(get("password").value,password);
+  assert.ok(get("notice").textContent.includes("须"));
+}
+for(const password of ["Abcdefghi!","Abcdefghi."]){
+  get("username").value="alice";get("password").value=password;
+  const registration=get("register").onclick();
+  assert.equal(JSON.parse(pending.at(-1).options.body).password,password);
+  reply("https://two.example","/v0/auth/register",{});await registration;
+  assert.equal(get("password").value,"");
+}
+get("username").value="alice";get("password").value="legacy-password-12";
+const login=get("login-form").listeners.submit();
+assert.equal(JSON.parse(pending.at(-1).options.body).password,"legacy-password-12");
+reply("https://two.example","/v0/auth/login",{access_token:"old-account",account:{username:"alice"}});
+await flush();reply("https://two.example","/v0/devices",{items:[]});await login;
+assert.equal(get("password").value,"");assert.equal(get("account-state").textContent,"alice");
 fs.mkdirSync("dist",{recursive:true});fs.writeFileSync("dist/webui-verification.json",JSON.stringify({result:"passed",profile_isolation:true,late_response_rejected:true,logout_immediate_cleanup:true,engine:"node-vm DOM harness; browser rendering pending"})+"\n");

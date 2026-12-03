@@ -161,7 +161,7 @@ paths:
                 summary: 格式示例
                 value:
                   username: chenlin
-                  password: example-only-password-42
+                  password: Example-only-password-42
                   invite_code: example-invite-only-0123456789
       responses:
         '201':
@@ -207,7 +207,7 @@ paths:
                 summary: 格式示例
                 value:
                   username: chenlin
-                  password: example-only-password-42
+                  password: Example-only-password-42
       responses:
         '200':
           $ref: '#/components/responses/AccountSessionResponse'
@@ -2196,13 +2196,23 @@ components:
       - chenlin
     Password:
       type: string
-      description: 按 UTF-8 原样处理，不 trim 或截断；禁止日志记录。
+      description: 登录密码为 10–128 个 Unicode 字符；不追溯校验注册强度，兼容已有账号。按 UTF-8 原样处理，不 trim 或截断；禁止日志记录。
       format: password
       writeOnly: true
-      minLength: 12
+      minLength: 10
       maxLength: 128
       examples:
       - example-only-password-42
+    RegistrationPassword:
+      type: string
+      description: 注册密码为 10–128 个 Unicode 字符，至少包含一个 ASCII 大写字母、小写字母和英文标点符号（如 .、!）；不强制数字。空白不算特殊字符。按 UTF-8 原样处理，不 trim 或截断；禁止日志记录。
+      format: password
+      writeOnly: true
+      minLength: 10
+      maxLength: 128
+      pattern: '^(?=[\s\S]*[A-Z])(?=[\s\S]*[a-z])(?=[\s\S]*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])[\s\S]*$'
+      examples:
+      - Example-only-password-42
     DisplayName:
       type: string
       description: 最多 64 个 Unicode 字符，且 UTF-8 编码最多 128 字节；字节限额由运行时校验。
@@ -2276,7 +2286,7 @@ components:
         username:
           $ref: '#/components/schemas/Username'
         password:
-          $ref: '#/components/schemas/Password'
+          $ref: '#/components/schemas/RegistrationPassword'
         invite_code:
           type: string
           description: registration_mode=invite 时必填；一次消费。
@@ -2284,7 +2294,7 @@ components:
           maxLength: 128
       examples:
       - username: chenlin
-        password: example-only-password-42
+        password: Example-only-password-42
         invite_code: example-invite-only-0123456789
     LoginRequest:
       type: object
@@ -2299,7 +2309,7 @@ components:
           $ref: '#/components/schemas/Password'
       examples:
       - username: chenlin
-        password: example-only-password-42
+        password: Example-only-password-42
     AccountSession:
       type: object
       additionalProperties: false

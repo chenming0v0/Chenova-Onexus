@@ -2436,8 +2436,16 @@
         "type": "string",
         "format": "password",
         "writeOnly": true,
-        "minLength": 12,
+        "minLength": 10,
         "maxLength": 128
+      },
+      "RegistrationPassword": {
+        "type": "string",
+        "format": "password",
+        "writeOnly": true,
+        "minLength": 10,
+        "maxLength": 128,
+        "pattern": "^(?=[\\s\\S]*[A-Z])(?=[\\s\\S]*[a-z])(?=[\\s\\S]*[\\x21-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E])[\\s\\S]*$"
       },
       "DisplayName": {
         "type": "string",
@@ -2519,7 +2527,7 @@
             "$ref": "#/components/schemas/Username"
           },
           "password": {
-            "$ref": "#/components/schemas/Password"
+            "$ref": "#/components/schemas/RegistrationPassword"
           },
           "invite_code": {
             "type": "string",
