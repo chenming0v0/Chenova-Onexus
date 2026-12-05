@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Refresh backend lock control2
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.toml'
+      - '.github/workflows/lock-refresh-control2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lock-refresh-control2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Validate branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == dev || "$REF" == main ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install exact Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Resolve workspace members and preserve fixed transport
+        run: |
+          cargo +1.100.1 update --workspace
+          mkdir -p build/lock-review
+          cargo +1.100.1 metadata --locked --format-version 1 > build/lock-review/metadata.json
+          cp Cargo.lock build/lock-review/Cargo.lock
+          git diff -- Cargo.lock > build/lock-review/Cargo.lock.diff
+          python - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path('build/lock-review')
+          record = {key: os.environ[key] for key in ['GITHUB_SHA', 'GITHUB_REF', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']}
+          record['lock_sha256'] = hashlib.sha256((root / 'Cargo.lock').read_bytes()).hexdigest()
+          record['purpose'] = 'review-only; release builds still require committed --locked dependencies'
+          (root / 'BUILD-INFO.json').write_text(json.dumps(record, indent=2) + '\n')
+          PY
+      - name: Upload lock for review before committing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-lock-review-${{ github.sha }}-${{ github.run_attempt }}
+          path: build/lock-review/
+          if-no-files-found: error

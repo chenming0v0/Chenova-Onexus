@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+services:
+  onexus:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: onexus-rust-d1:local
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    environment:
+      ONEXUS_HTTPS_ORIGIN: ${ONEXUS_HTTPS_ORIGIN:?设置 HTTPS origin}
+      ONEXUS_D1_ACCOUNT_ID: ${ONEXUS_D1_ACCOUNT_ID:?设置 Cloudflare account ID}
+      ONEXUS_D1_DATABASE_ID: ${ONEXUS_D1_DATABASE_ID:?设置 D1 database ID}
+      ONEXUS_D1_API_TOKEN_FILE: /run/secrets/cloudflare_api_token
+    ports:
+      - "8443:8443/tcp"
+    volumes:
+      - onexus-data:/var/lib/onexus
+    secrets:
+      - cloudflare_api_token
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+secrets:
+  cloudflare_api_token:
+    file: ./secrets/cloudflare-api-token
+volumes:
+  onexus-data:

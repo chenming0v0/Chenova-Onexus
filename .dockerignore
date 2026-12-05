@@ -1,0 +1,9 @@
+.git
+target
+dist
+**/node_modules
+**/.env
+**/secrets
+**/*.sqlite*
+**/*.pem
+**/*.key
