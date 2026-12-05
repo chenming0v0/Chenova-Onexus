@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod assist;
 mod auth;
 mod cursor;
 mod devices;
@@ -7,7 +8,11 @@ mod mailbox;
 mod media_lease;
 mod meta;
 mod punch;
+mod qr_login;
 mod relay;
+mod route_permit;
+mod route_service;
+mod route_signal;
 mod sessions;
 mod snapshot;
 
@@ -31,6 +36,33 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 pub const OPERATIONS: &[(&str, &str, &str)] = &[
+    ("POST", "/v0/sponsored_routes", "sponsor_route"),
+    (
+        "PUT",
+        "/v0/sponsored_routes/{route_id}",
+        "renew_sponsored_route",
+    ),
+    (
+        "DELETE",
+        "/v0/sponsored_routes/{route_id}",
+        "close_sponsored_route",
+    ),
+    (
+        "POST",
+        "/v0/sponsored_routes/{route_id}/challenge",
+        "get_route_challenge",
+    ),
+    (
+        "POST",
+        "/v0/sponsored_routes/{route_id}/credentials",
+        "redeem_route_credentials",
+    ),
+    ("PUT", "/v0/sessions/{session_id}/route", "publish_route"),
+    (
+        "POST",
+        "/v0/sessions/{session_id}/fallback",
+        "fallback_route",
+    ),
     ("GET", "/v0/relay/config", "get_relay_config"),
     ("GET", "/v0/relay/registry", "get_relay_registry"),
     (
@@ -47,6 +79,23 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
     ("GET", "/v0/capabilities", "get_capabilities"),
     ("POST", "/v0/auth/register", "register_account"),
     ("POST", "/v0/auth/login", "login"),
+    ("POST", "/v0/auth/qr_login", "create_qr_login"),
+    ("GET", "/v0/auth/qr_login/{request_id}", "preview_qr_login"),
+    (
+        "POST",
+        "/v0/auth/qr_login/{request_id}/approve",
+        "approve_qr_login",
+    ),
+    (
+        "POST",
+        "/v0/auth/qr_login/{request_id}/poll",
+        "poll_qr_login",
+    ),
+    (
+        "POST",
+        "/v0/auth/qr_login/{request_id}/cancel",
+        "cancel_qr_login",
+    ),
     ("POST", "/v0/auth/logout", "logout"),
     ("GET", "/v0/account", "get_account"),
     ("POST", "/v0/device_challenges", "create_device_challenge"),
@@ -56,6 +105,11 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
     ("PATCH", "/v0/devices/{device_id}", "update_device"),
     ("DELETE", "/v0/devices/{device_id}", "revoke_device"),
     ("PUT", "/v0/devices/{device_id}/lease", "renew_device_lease"),
+    (
+        "POST",
+        "/v0/devices/{device_id}/assist_code",
+        "issue_assist_code",
+    ),
     ("GET", "/v0/mailbox", "poll_mailbox"),
     ("POST", "/v0/sessions", "create_session"),
     ("GET", "/v0/sessions", "list_sessions"),
@@ -318,6 +372,11 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         "get_relay_registry",
         "register_account",
         "login",
+        "create_qr_login",
+        "poll_qr_login",
+        "cancel_qr_login",
+        "get_route_challenge",
+        "redeem_route_credentials",
     ]
     .contains(&operation);
     let principal = if public {
@@ -396,6 +455,28 @@ async fn dispatch(
         "get_relay_config" => return Ok((200, crate::relay::configuration(config))),
         "get_relay_registry" => return Ok((200, crate::relay::registry(config))),
         "get_capabilities" => return Ok((200, meta::capabilities(db, config, now).await?)),
+        "get_route_challenge" | "redeem_route_credentials" => {
+            return Ok((
+                200,
+                route_service::guest(
+                    db,
+                    config,
+                    relay_runtime,
+                    id,
+                    body,
+                    now,
+                    op == "redeem_route_credentials",
+                )
+                .await?,
+            ));
+        }
+        "create_qr_login" => return Ok((201, qr_login::create(db, body, now).await?)),
+        "poll_qr_login" | "cancel_qr_login" => {
+            return Ok((
+                200,
+                qr_login::claim(db, id, body, now, op == "cancel_qr_login").await?,
+            ));
+        }
         "register_account" => return Ok((201, auth::register(db, config, body, now).await?)),
         "login" => return Ok((200, auth::login(db, body, now).await?)),
         _ => {}
@@ -424,6 +505,15 @@ async fn dispatch(
                 .await?;
             return Ok((204, Value::Null));
         }
+        "sponsor_route" => route_service::sponsor(db, config, p, body, now).await?,
+        "renew_sponsored_route" | "close_sponsored_route" => {
+            route_service::manage(db, p, id, body, now, op == "close_sponsored_route").await?
+        }
+        "publish_route" => route_signal::publish(db, p, id, body, now).await?,
+        "fallback_route" => route_signal::fallback(db, p, id, body, now).await?,
+        "preview_qr_login" | "approve_qr_login" => {
+            qr_login::scan(db, p, id, body, now, op == "approve_qr_login").await?
+        }
         "get_account" => {
             p.account_only()?;
             auth::account(db, &p.account).await?
@@ -440,6 +530,7 @@ async fn dispatch(
             return Ok((204, Value::Null));
         }
         "renew_device_lease" => devices::lease(db, p, id, body, now).await?,
+        "issue_assist_code" => assist::issue(db, p, id, body, now).await?,
         "poll_mailbox" => mailbox::poll(db, p, page, &cursor_key, now).await?,
         "create_session" => return Ok((201, sessions::create(db, p, body, key()?, now).await?)),
         "list_sessions" => snapshot::list(db, p, page, &cursor_key, now).await?,
@@ -455,7 +546,7 @@ async fn dispatch(
         "get_relay_credentials" => relay::credentials(db, relay_runtime, p, id, body, now).await?,
         "revoke_relay_credentials" => relay::revoke(db, relay_runtime, p, id).await?,
         "publish_candidates" => sessions::publish(db, p, id, body, now).await?,
-        "issue_punch_grant" => return punch::issue(p, body).await.map(|value| (503, value)),
+        "issue_punch_grant" => punch::issue(db, config, p, id, body, now).await?,
         _ => return Err(ApiError::missing()),
     };
     Ok((200, value))

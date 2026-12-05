@@ -1,14 +1,14 @@
 # Chenova-Onexus · 辰·枢纽
 
-Onexus 提供 Cloudflare 与 Rust 自建两套控制面。Rust 版包含 HTTPS 账号、设备管理和会话协调，以及标准 TURN/UDP 中继，使用 SQLite 单实例存储；首版版本为 `0.1.0-control2.1`。API 的唯一说明见 [openapi.yaml](openapi.yaml)。Cloudflare Worker 的部署入口位于 [cf-edge](cf-edge/)。
+Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实例可启用标准 TURN/UDP 中继及携票 STUN。接口契约见 [超仓 OpenAPI](https://github.com/chenming0v0/MoFo-Remote/blob/dev/openapi.yaml)。历史 Workers 实现保存在 [bak 分支](https://github.com/chenming0v0/Chenova-Onexus/tree/bak/cf-edge)。
 
 推荐将高频状态通信留在自有服务器的部署方式见 [Rust + D1 + Docker](deploy/README.md)：Rust 承担 API、心跳和会话协调，D1 保存长期数据，正常心跳与邮箱轮询不访问 Cloudflare。
 
 ## 自建部署
 
-下载与系统匹配的发布包及对应源码包，使用 `SHA256SUMS` 核对。Linux 包面向 Ubuntu 24.04 / glibc 2.39，Windows 包面向 Windows x64。编译和运行验收在 GitHub Actions 完成。
+下载与系统匹配的发布包及对应源码包，可按发布页核对文件大小。Linux 包面向 Ubuntu 24.04 / glibc 2.39，Windows 包面向 Windows x64。编译和运行验收在 GitHub Actions 完成。
 
-无参数运行 `./onexus-setup` 进入交互向导：选择自建或 Cloudflare，配置 HTTPS 和公网 IPv4、导入证书或自动生成自签名证书、隐藏输入首次账号密码、检查端口并启动。已有部署可核验账号或修改实际中继配置、注册模式及注册表，保存时备份原配置。
+无参数运行 `./onexus-setup` 进入交互向导：配置 HTTPS 和公网 IPv4、导入证书或自动生成自签名证书、隐藏输入首次账号密码、检查端口并启动。已有部署可核验账号或修改实际中继配置、注册模式及注册表，保存时备份原配置。
 
 自动化初始化示例（将环境变量设为真实部署地址）：
 
@@ -50,9 +50,7 @@ Windows 使用 `onexus-setup.exe` 与 `onexus-server.exe` 执行相同参数。�
 
 启用自建中继后，同一 UDP 端口保留标准 STUN Binding；TURN 使用 webrtc-rs `turn 0.17.3` 的长期凭据机制、Allocate、CreatePermission、ChannelBind 和 Refresh。凭据由已批准媒体会话的设备通过 HTTPS 获取；每端短时准入、设备/账号分配配额、真实双向 UDP 限速及共同媒体租约约束见唯一接口合同 `openapi.yaml`。诊断会话不能领取中继凭据。媒体会话关闭、设备撤销或任一端续租到期都会断流。
 
-带票据的 punch 分配、管理员 API 和媒体端接线尚未提供。Oreach 仍需独立集成标准 TURN 传输；设备间端到端握手由 Ornova 执行。
-
-向导的 Cloudflare 第一段输出创建 D1/KV 的命令；第二段使用真实资源 ID 和域名生成可整体搬迁的源码、WebUI、`wrangler.json`、空注册表及 `deploy.sh`。在获授权的 GitHub 云端执行命令，凭据来自云端环境变量。CF 始终仅信令，公开注册表明确未校验，不提供公共媒体兜底。
+Rust 通过已授权设备会话签发短期探测票据，UDP 监听器验票并返回映射地址。Oreach 使用 Ornova 对端到端传输进行身份认证。
 
 ## 运维与升级
 

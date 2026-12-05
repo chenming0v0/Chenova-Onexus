@@ -25,6 +25,19 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
     let id: String = row.get("session_id");
     let state: String = row.get("state");
     let mut value = json!({"session_id":id,"wire_version":"ornova/0.2","requested_grant":row.get::<String,_>("requested_grant"),"state":state,"revision":row.get::<i64,_>("revision"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")});
+    if let Some(challenge) = row.get::<Option<String>, _>("assist_challenge_id") {
+        value["assist_challenge_id"] = json!(challenge);
+    }
+    if let Some(kind) = row.get::<Option<String>, _>("route_kind") {
+        value["route_kind"] = json!(kind);
+        value["route_relay"] = json!(row.get::<i64, _>("route_relay") != 0);
+        if state == "accepted"
+            && let Some(offer) = row.get::<Option<String>, _>("route_offer")
+        {
+            value["route_offer"] = serde_json::from_str(&offer)
+                .map_err(|_| ApiError::new(503, "STORE_UNAVAILABLE"))?;
+        }
+    }
     if row.get::<bool, _>("assisted") {
         value["authorization_method"] = json!("account_device_code");
     }
@@ -35,6 +48,16 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
             .fetch_one(&mut *db)
             .await?;
         value[role] = json!({"device_id":device,"identity_key":devices::identity(&public)?});
+    }
+    if state == "accepted" && value["route_kind"] == "sponsored" {
+        let guest_key = value["target"]["identity_key"]["public_key"]
+            .as_str()
+            .ok_or_else(ApiError::invalid)?;
+        let permit = super::route_permit::issue(db, row, guest_key).await?;
+        value["route_permit"] = permit;
+    }
+    if let Some(key) = row.get::<Option<String>, _>("route_client_key") {
+        value["route_client_key"] = json!(key);
     }
     if let Some(reason) = row.get::<Option<String>, _>("close_reason") {
         value["close_reason"] = json!(reason);

@@ -36,6 +36,7 @@ pub struct Grant {
     pub account: String,
     pub device: String,
     token_hash: String,
+    sponsored: Option<String>,
     pub revoked: AtomicBool,
     pub sockets: Mutex<Vec<Weak<dyn webrtc_util::Conn + Send + Sync>>>,
     admission_until: AtomicI64,
@@ -114,9 +115,37 @@ impl Runtime {
         expiry: i64,
         now: i64,
     ) -> ApiResult<Value> {
+        self.issue_inner(None, session, account, device, token_hash, expiry, now)
+    }
+    pub fn issue_route(
+        &self,
+        route: &str,
+        session: &str,
+        account: &str,
+        device: &str,
+        token: &str,
+        expiry: i64,
+        now: i64,
+    ) -> ApiResult<Value> {
+        self.issue_inner(Some(route), session, account, device, token, expiry, now)
+    }
+    fn issue_inner(
+        &self,
+        route: Option<&str>,
+        session: &str,
+        account: &str,
+        device: &str,
+        token_hash: &str,
+        expiry: i64,
+        now: i64,
+    ) -> ApiResult<Value> {
         let mut entries = self.entries.lock().unwrap();
         if let Some(grant) = entries.values().find(|g| {
-            g.session == session && g.device == device && !g.revoked.load(Ordering::Acquire)
+            g.sponsored.as_deref() == route
+                && g.token_hash == token_hash
+                && g.session == session
+                && g.device == device
+                && !g.revoked.load(Ordering::Acquire)
         }) {
             grant
                 .admission_until
@@ -157,6 +186,7 @@ impl Runtime {
             account: account.into(),
             device: device.into(),
             token_hash: token_hash.into(),
+            sponsored: route.map(str::to_owned),
             revoked: AtomicBool::new(false),
             sockets: Mutex::new(Vec::new()),
             admission_until: AtomicI64::new((now + 60).min(expiry)),
@@ -218,26 +248,54 @@ impl Runtime {
             return;
         }
         let ids: Vec<&str> = grants.iter().map(|g| g.session.as_str()).collect();
-        let query = sqlx::query("SELECT s.session_id,s.account_id,s.initiator,s.target,ta.hash AS initiator_token,tb.hash AS target_token,min(s.expires_at,ta.expires_at,tb.expires_at) AS expiry FROM sessions s JOIN accounts a ON a.account_id=s.account_id AND a.active=1 JOIN devices da ON da.device_id=s.initiator AND da.account_id=s.account_id AND da.revoked=0 JOIN devices db ON db.device_id=s.target AND db.account_id=s.account_id AND db.revoked=0 JOIN tokens ta ON ta.device_id=da.device_id AND ta.account_id=s.account_id JOIN tokens tb ON tb.device_id=db.device_id AND tb.account_id=s.account_id WHERE s.session_id IN (SELECT value FROM json_each(?)) AND s.state='accepted' AND s.requested_grant='media_session' AND s.media_lease_max_expires_at IS NOT NULL")
+        let query = sqlx::query("SELECT s.session_id,da.account_id AS initiator_account,db.account_id AS target_account,s.initiator,s.target,ta.hash AS initiator_token,tb.hash AS target_token,min(s.expires_at,ta.expires_at,tb.expires_at) AS expiry FROM sessions s JOIN accounts a ON a.account_id=s.account_id AND a.active=1 JOIN devices da ON da.device_id=s.initiator AND da.account_id=s.account_id AND da.revoked=0 JOIN devices db ON db.device_id=s.target AND db.revoked=0 JOIN accounts ab ON ab.account_id=db.account_id AND ab.active=1 JOIN tokens ta ON ta.device_id=da.device_id AND ta.account_id=s.account_id JOIN tokens tb ON tb.device_id=db.device_id AND tb.account_id=db.account_id WHERE s.session_id IN (SELECT value FROM json_each(?)) AND s.state='accepted' AND s.requested_grant='media_session' AND s.media_lease_max_expires_at IS NOT NULL")
             .bind(serde_json::to_string(&ids).unwrap()).fetch_all(&self.pool);
         let rows = match tokio::time::timeout(Duration::from_millis(750), query).await {
             Ok(Ok(rows)) => rows,
             _ => Vec::new(),
         };
+        let route_ids: Vec<&str> = grants
+            .iter()
+            .filter_map(|g| g.sponsored.as_deref())
+            .collect();
+        let sponsored = if route_ids.is_empty() {
+            Vec::new()
+        } else {
+            let read=sqlx::query("SELECT r.route_id,r.session_id,r.sponsor,r.guest_id,r.sponsor_token,d.account_id,min(r.expires_at,t.expires_at) AS expiry FROM sponsored_routes r JOIN devices d ON d.device_id=r.sponsor AND d.revoked=0 JOIN accounts a ON a.account_id=d.account_id AND a.active=1 JOIN tokens t ON t.hash=r.sponsor_token AND t.device_id=d.device_id AND t.account_id=d.account_id WHERE r.closed=0 AND r.route_id IN (SELECT value FROM json_each(?))").bind(serde_json::to_string(&route_ids).unwrap()).fetch_all(&self.pool);
+            tokio::time::timeout(Duration::from_millis(750), read)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+        };
         let checked = Instant::now();
         let mut removed = Vec::new();
         for grant in grants {
-            let expiry = rows
-                .iter()
-                .find(|row| {
-                    row.get::<String, _>("session_id") == grant.session
-                        && row.get::<String, _>("account_id") == grant.account
-                        && ((row.get::<String, _>("initiator") == grant.device
-                            && row.get::<String, _>("initiator_token") == grant.token_hash)
-                            || (row.get::<String, _>("target") == grant.device
-                                && row.get::<String, _>("target_token") == grant.token_hash))
-                })
-                .map_or(0, |row| row.get::<i64, _>("expiry"));
+            let expiry = if let Some(route) = grant.sponsored.as_deref() {
+                sponsored
+                    .iter()
+                    .find(|r| {
+                        r.get::<String, _>("route_id") == route
+                            && r.get::<String, _>("session_id") == grant.session
+                            && r.get::<String, _>("account_id") == grant.account
+                            && r.get::<String, _>("sponsor_token") == grant.token_hash
+                            && (r.get::<String, _>("sponsor") == grant.device
+                                || r.get::<String, _>("guest_id") == grant.device)
+                    })
+                    .map_or(0, |r| r.get::<i64, _>("expiry"))
+            } else {
+                rows.iter()
+                    .find(|row| {
+                        row.get::<String, _>("session_id") == grant.session
+                            && ((row.get::<String, _>("initiator") == grant.device
+                                && row.get::<String, _>("initiator_account") == grant.account
+                                && row.get::<String, _>("initiator_token") == grant.token_hash)
+                                || (row.get::<String, _>("target") == grant.device
+                                    && row.get::<String, _>("target_account") == grant.account
+                                    && row.get::<String, _>("target_token") == grant.token_hash))
+                    })
+                    .map_or(0, |row| row.get::<i64, _>("expiry"))
+            };
             if expiry <= crypto::now() || grant.revoked.load(Ordering::Acquire) {
                 grant.revoked.store(true, Ordering::Release);
                 removed.push(grant.username.clone());

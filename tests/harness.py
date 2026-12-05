@@ -144,20 +144,24 @@ class Harness:
             if op:
                 self.covered.add(op["operationId"])
             if validate and value is not None:
-                if status >= 400:
-                    schema = {"$ref": "#/components/schemas/ApiError"}
-                else:
-                    assert op is not None, "成功路由不在正式契约中"
-                    schema = op["responses"][str(status)]
-                    if "$ref" in schema:
-                        schema = self.spec["components"]["responses"][schema["$ref"].split("/")[-1]]
-                    schema = schema["content"]["application/json"]["schema"]
-                validator = Draft202012Validator({**schema, "components": self.spec["components"]}, format_checker=FormatChecker())
-                if list(validator.iter_errors(value)):
-                    raise AssertionError("响应不满足共享 OpenAPI schema；输出已隐去凭据")
+                self.validate_response(op, status, value)
             return value
         finally:
             connection.close()
+
+    def validate_response(self, op, status, value):
+        if status >= 400:
+            schema = {"$ref": "#/components/schemas/ApiError"}
+        else:
+            assert op is not None, "成功路由不在正式契约中"
+            schema = op["responses"][str(status)]
+            if "$ref" in schema:
+                schema = self.spec["components"]["responses"][schema["$ref"].split("/")[-1]]
+            schema = schema["content"]["application/json"]["schema"]
+        validator = Draft202012Validator({**schema, "components": self.spec["components"]}, format_checker=FormatChecker())
+        error = next(validator.iter_errors(value), None)
+        if error is not None:
+            raise AssertionError(f"{op['operationId']} HTTP {status} 字段 {list(error.absolute_path)} 不满足 {error.validator}")
 
     def account(self, name):
         self.request("POST", "/v0/auth/register", {"username": name, "password": self.password}, status=201)
@@ -185,7 +189,7 @@ class Harness:
         body = {**request, "challenge_id": challenge["challenge_id"], "proof": b64(key.sign(raw)),
                 "display_name": "云端验证设备", "platform": "windows"}
         value = self.request("POST", "/v0/devices", body, account, status=expected)
-        return {"id": request["device_id"], "code": value["device"]["verification_code"], "username": self.request("GET", "/v0/account", token=account)["username"], "token": value["device_token"], "identity": (key, request), "registration": body}
+        return {"id": request["device_id"], "code": value["device"]["verification_code"], "token": value["device_token"], "identity": (key, request), "registration": body}
 
     def lease(self, device, accepting=True):
         body = {"accepting_sessions": accepting}
@@ -194,9 +198,9 @@ class Harness:
         return self.request("PUT", f"/v0/devices/{device['id']}/lease", body, device["token"])
 
     def transport_identity(self, device):
-        fixture = json.loads((self.root / "cf-edge/scripts/transport-public.json").read_text())
+        fixture = json.loads((self.root / "tests/scenarios/transport-public.json").read_text())
         return {**fixture["transport_identity"], "server_name": f"d-{device['id'][:32]}.{device['id'][32:]}.devices.ornova.invalid"}
 
     def session(self, source, target, idem=None):
-        return self.request("POST", "/v0/sessions", {"target_device_code": target["code"], "target_username": target["username"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"},
+        return self.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"},
                             source["token"], status=201, idem=idem or uuid.uuid4().hex)

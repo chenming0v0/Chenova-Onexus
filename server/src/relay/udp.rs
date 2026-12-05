@@ -70,7 +70,7 @@ fn set_dont_fragment(socket: &std::net::UdpSocket) -> io::Result<()> {
 
 #[cfg(windows)]
 fn set_dont_fragment(socket: &std::net::UdpSocket) -> io::Result<()> {
-    use std::{ffi::c_void, os::windows::io::AsRawSocket};
+    use std::os::windows::io::AsRawSocket;
 
     const IPPROTO_IP: i32 = 0;
     const IP_DONTFRAGMENT: i32 = 14;

@@ -73,6 +73,10 @@ export const operations = {
     "method": "PUT",
     "path": "/v0/devices/{device_id}/lease"
   },
+  "issue_assist_code": {
+    "method": "POST",
+    "path": "/v0/devices/{device_id}/assist_code"
+  },
   "poll_mailbox": {
     "method": "GET",
     "path": "/v0/mailbox"
@@ -116,6 +120,34 @@ export const operations = {
   "revoke_session_lease": {
     "method": "DELETE",
     "path": "/v0/sessions/{session_id}/lease"
+  },
+  "sponsor_route": {
+    "method": "POST",
+    "path": "/v0/sponsored_routes"
+  },
+  "renew_sponsored_route": {
+    "method": "PUT",
+    "path": "/v0/sponsored_routes/{route_id}"
+  },
+  "close_sponsored_route": {
+    "method": "DELETE",
+    "path": "/v0/sponsored_routes/{route_id}"
+  },
+  "get_route_challenge": {
+    "method": "POST",
+    "path": "/v0/sponsored_routes/{route_id}/challenge"
+  },
+  "redeem_route_credentials": {
+    "method": "POST",
+    "path": "/v0/sponsored_routes/{route_id}/credentials"
+  },
+  "publish_route": {
+    "method": "PUT",
+    "path": "/v0/sessions/{session_id}/route"
+  },
+  "fallback_route": {
+    "method": "POST",
+    "path": "/v0/sessions/{session_id}/fallback"
   },
   "get_relay_config": {
     "method": "GET",

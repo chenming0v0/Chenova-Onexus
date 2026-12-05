@@ -85,6 +85,9 @@ async fn local_pool() -> SqlitePool {
         include_str!("../../migrations/0004_media_lease.sql"),
         include_str!("../../migrations/0005_pairing_credentials.sql"),
         include_str!("../../migrations/0006_device_verification.sql"),
+        include_str!("../../migrations/0007_qr_login.sql"),
+        include_str!("../../migrations/0008_device_assist.sql"),
+        include_str!("../../migrations/0009_session_routes.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&pool).await.unwrap();
     }

@@ -2,7 +2,6 @@
 """静态检查、本地无编译核验、云端真实协议验收及发布包组装。"""
 import argparse
 import ast
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,7 +15,6 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,12 +25,12 @@ def operations():
 
 
 def static(spec_path):
+    import yaml
     spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
-    # Rust 保留打洞入口以返回既定的 503，即使契约将可用能力标为 CF 专属。
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
-                and ("rust_server" in op["x-implementations"] or op["operationId"] == "issue_punch_grant")}
-    assert len(expected) == 28 and operations() == expected, "28 操作与共享 OpenAPI 不一致"
+                and "rust_server" in op["x-implementations"]}
+    assert operations() == expected, "Rust 路由与超仓 OpenAPI 不一致"
     files = list((ROOT / "server").rglob("*.rs")) + list((ROOT / "tui").rglob("*.rs"))
     files += list((ROOT / "tests").glob("*.py")) + list((ROOT / "scripts").glob("*.py"))
     for path in files:
@@ -45,7 +43,7 @@ def static(spec_path):
     db = sqlite3.connect(":memory:")
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
     db.executescript((ROOT / "deploy/d1/schema.sql").read_text(encoding="utf-8"))
     local_source = (ROOT / "server/src/d1/local.rs").read_text(encoding="utf-8")
     for statement in re.findall(r'query\("(CREATE TABLE[^"\n]+)"\)', local_source):
@@ -58,7 +56,12 @@ def static(spec_path):
     db.close()
     workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
     assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
-    print(json.dumps({"static": "passed", "operations": 28, "sql_statements": queries, "source_files": len(files)}))
+    from package_mode_fixture import check as check_package_mode_fixture
+    package_mode_fixture = check_package_mode_fixture(
+        ensure_linux_executable, verify_linux_archive_modes
+    )
+    print(json.dumps({"static": "passed", "operations": len(expected), "sql_statements": queries,
+                      "source_files": len(files), "package_mode_fixture": package_mode_fixture}))
 
 
 def runtime(binaries):
@@ -90,12 +93,12 @@ def runtime(binaries):
             certificate_cases.check(harness)
             report = {"result": "passed", "operations": sorted(harness.covered), "https": True,
                       "wrong_certificate_and_pin": True, "expiry": True, "owner_participant": True,
-                      "shared_scenario": "cf-edge/scripts/shared-scenario.mjs", "purged_retries": True, "punch_udp": True,
-                      "media_grant_scenario": "cf-edge/scripts/media-grant-scenario.mjs",
+                      "shared_scenario": "tests/scenarios/shared-scenario.mjs", "purged_retries": True, "punch_udp": True,
+                      "media_grant_scenario": "tests/scenarios/media-grant-scenario.mjs",
                       "media_grant_lifecycle": True, "media_lease_lifecycle": True, "lease_v3_migration": True, "grant_v2_migration": True, "idempotency_race": True, "stun_udp": True, "ca_chain_import": True, "expired_certificate_rejected": True}
             (ROOT / "dist").mkdir(exist_ok=True)
             (ROOT / "dist/verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
-            print("28操作 HTTPS/证书/过期/越权/并发重试/UDP STUN及关闭中继HTTP合同验证通过；TURN数据面见Linux独立报告。")
+            print("HTTPS/证书/过期/越权/并发重试/UDP STUN及关闭中继HTTP合同验证通过；TURN数据面见Linux独立报告。")
         finally:
             harness.close()
 
@@ -153,23 +156,18 @@ def package(binaries, target):
             shutil.copy2(source, stage / item)
     shutil.copytree(ROOT / "deploy", stage / "deploy", ignore=shutil.ignore_patterns("secrets", ".env", ".wrangler", "wrangler.jsonc"))
     assert (stage / "webui/index.html").is_file(), "管理页面尚未集成"
-    shutil.copy2(dist / "verification.json", stage)
-    shutil.copy2(dist / "webui-verification.json", stage)
-    if "linux" in target:
-        for report_name in ("relay-verification.json", "setup-verification.json"):
-            shutil.copy2(dist / report_name, stage)
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     inventory = [{key: package.get(key) for key in ("name", "version", "license", "repository", "source")} for package in metadata["packages"]]
     (stage / "LICENSES/dependencies.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     with tempfile.TemporaryDirectory(prefix="onexus-source-") as temp:
         source_stage = Path(temp) / "source"
         source_stage.mkdir()
-        for item in ("server", "tui", "tests", "scripts", ".github", "webui", "cf-edge", "LICENSES"):
+        for item in ("server", "tui", "tests", "scripts", ".github", "webui", "LICENSES"):
             shutil.copytree(ROOT / item, source_stage / item, ignore=shutil.ignore_patterns("target", "node_modules", "dist", "__pycache__", ".wrangler", ".dev.vars*", ".env*"))
         shutil.copytree(ROOT / "deploy", source_stage / "deploy", ignore=shutil.ignore_patterns("secrets", ".env", ".wrangler", "wrangler.jsonc"))
         for item in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "openapi.yaml", "LICENSE", "README.md", "CHANGELOG.md", ".gitignore", "Dockerfile", ".dockerignore"):
             shutil.copy2(ROOT / item, source_stage / item)
-        # 随包分发固定版本的测试依赖源码。
+        # 独立测试库的官方源码归档按固定版本下载，只在GitHub云端打包。
         import urllib.request
         test_sources = source_stage / "test-dependencies"
         test_sources.mkdir()
@@ -177,6 +175,8 @@ def package(binaries, target):
             if dependency["role"] != "cloud-test-only":
                 continue
             data = urllib.request.urlopen(dependency["source"], timeout=60).read()
+            if not data:
+                raise ValueError("测试依赖源码下载为空")
             (test_sources / f"{dependency['name']}-{dependency['version']}.tar.gz").write_bytes(data)
         dependency_root = source_stage / "rust-dependencies"
         vendor_config = subprocess.check_output(["cargo", "vendor", "--locked", "--versioned-dirs", str(dependency_root)], cwd=ROOT, text=True)
@@ -207,16 +207,14 @@ def package(binaries, target):
             "run_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
             "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
             "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
-            "cargo_lock_sha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(),
-            "source_archive": archive.name, "source_archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            "cargo_lock_bytes": (ROOT / "Cargo.lock").stat().st_size,
+            "source_archive": archive.name, "source_archive_bytes": archive.stat().st_size,
             "linux_baseline": "Ubuntu 24.04 / glibc 2.39" if "linux" in target else None,
             "protocol_dependency": [p for p in inventory if p["name"] == "ornova"],
             "turn_dependencies": [p for p in inventory if p["name"] in ("turn", "stun", "webrtc-util", "dialoguer", "async-trait")],
             "relay_runtime_verification": "relay-verification.json" if "linux" in target else "Linux cloud artifact; Windows TURN runtime pending",
             "deployment_runtime_verification": "setup-verification.json" if "linux" in target else "Linux cloud artifact; Windows interactive TUI pending"}
     (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    sums = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.relative_to(stage).as_posix()) for p in sorted(stage.rglob("*")) if p.is_file()]
-    (stage / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in sums), encoding="utf-8", newline="\n")
     fmt = "zip" if "windows" in target else "gztar"
     if fmt == "zip":
         packed = dist / f"{name}.zip"
@@ -227,18 +225,11 @@ def package(binaries, target):
                     archive_zip.write(path, path.relative_to(dist).as_posix())
     else:
         packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
-    if fmt == "gztar":
-        archive_modes = verify_linux_archive_modes(packed)
-        print("Linux archive modes: " + json.dumps(archive_modes, sort_keys=True))
     upload = dist / "release-upload"
     upload.mkdir()
-    for source in (archive, packed):
+    for source in (archive, packed, ROOT / "openapi.yaml"):
         shutil.copy2(source, upload / source.name)
-        assert (upload / source.name).stat().st_size == source.stat().st_size
-    top = [(hashlib.sha256(p.read_bytes()).hexdigest(), p.name) for p in (archive, packed)]
-    (dist / "SHA256SUMS").write_text("".join(f"{sha}  {name}\n" for sha, name in top), encoding="utf-8", newline="\n")
-    shutil.copy2(dist / "SHA256SUMS", upload / "SHA256SUMS")
-    print("发布包、对应源归档、依赖许可证、构建元信息及 SHA256SUMS 已生成。")
+    print("发布包、对应源码和许可证已写入 release-upload。")
 
 
 def main():
@@ -250,9 +241,6 @@ def main():
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--target")
     args = parser.parse_args()
-    if (args.static or args.package) and args.spec == ROOT / "openapi.yaml":
-        from fetch_openapi import main as fetch_contract
-        fetch_contract()
     if args.static:
         static(args.spec)
     if args.runtime:

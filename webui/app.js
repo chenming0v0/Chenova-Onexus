@@ -59,7 +59,7 @@ async function connect(text){
     await relay();
     if(epoch!==state.epoch)return;
     state.capabilities=data;$("connection").textContent="控制面已连接";$("connection").classList.add("ok");
-    $("server-detail").textContent=`${data.implementation==="cf_edge"?"Cloudflare 控制面":"自建控制面"} · 注册${{open:"开放",invite:"需要邀请码",closed:"已关闭"}[data.registration_mode]} · ${data.contract_version}`;
+    $("server-detail").textContent=`Rust 控制面 · 注册${{open:"开放",invite:"需要邀请码",closed:"已关闭"}[data.registration_mode]} · ${data.contract_version}`;
     for(const [name,value] of Object.entries(data.features))$("features").append(node("span",`${labels[name]||name} · ${value?"可用":"未启用"}`,value?"available":""));
     if(!profiles.has(state.origin)){profiles.add(state.origin);const option=node("option",state.origin);option.value=state.origin;$("profiles").append(option);}$("profiles").value=state.origin;
     notice("服务能力已更新，可以登录账号。");

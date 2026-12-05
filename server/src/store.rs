@@ -28,7 +28,7 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *tx)
         .await?;
-    if version > 6 {
+    if version > 9 {
         return Err("数据库版本高于当前程序".into());
     }
     if version == 0 {
@@ -58,6 +58,21 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     }
     if version < 6 {
         sqlx::raw_sql(include_str!("../migrations/0006_device_verification.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 7 {
+        sqlx::raw_sql(include_str!("../migrations/0007_qr_login.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 8 {
+        sqlx::raw_sql(include_str!("../migrations/0008_device_assist.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 9 {
+        sqlx::raw_sql(include_str!("../migrations/0009_session_routes.sql"))
             .execute(&mut *tx)
             .await?;
     }
@@ -139,7 +154,7 @@ pub async fn terminate(
         return Ok(());
     }
     let revision = row.get::<i64, _>("revision") + 1;
-    sqlx::query("UPDATE sessions SET state=?,revision=?,terminal_at=?,context_id=NULL,admission_secret=NULL,admission_expires_at=NULL,close_reason=? WHERE session_id=?")
+    sqlx::query("UPDATE sessions SET state=?,revision=?,terminal_at=?,route_offer=NULL,context_id=NULL,admission_secret=NULL,admission_expires_at=NULL,close_reason=? WHERE session_id=?")
         .bind(state).bind(revision).bind(now).bind(reason).bind(session).execute(&mut *db).await?;
     sqlx::query("DELETE FROM candidates WHERE session_id=?")
         .bind(session)
@@ -163,6 +178,10 @@ pub async fn revoke_device_sessions(
     device: &str,
     now: i64,
 ) -> ApiResult<()> {
+    sqlx::query("DELETE FROM assist_codes WHERE device_id=?")
+        .bind(device)
+        .execute(&mut *db)
+        .await?;
     let ids: Vec<String> = sqlx::query_scalar("SELECT session_id FROM sessions WHERE (initiator=? OR target=?) AND state IN ('pending','accepted')").bind(device).bind(device).fetch_all(&mut *db).await?;
     for id in ids {
         terminate(db, &id, "closed", Some("device_revoked"), now).await?;
@@ -195,6 +214,8 @@ pub async fn maintain(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
     sqlx::query("UPDATE sessions SET context_id=NULL,admission_secret=NULL,admission_expires_at=NULL WHERE admission_expires_at<=?").bind(now).execute(&mut *db).await?;
     sqlx::query("UPDATE devices SET mailbox_floor=max(mailbox_floor,coalesce((SELECT max(event_id) FROM events WHERE device_id=devices.device_id AND expires_at<=?),0))").bind(now).execute(&mut *db).await?;
     for sql in [
+        "DELETE FROM sponsored_routes WHERE expires_at<=?",
+        "DELETE FROM assist_codes WHERE expires_at<=?",
         "DELETE FROM events WHERE expires_at<=?",
         "DELETE FROM tokens WHERE expires_at<=?",
         "DELETE FROM idempotency WHERE expires_at<=?",
@@ -202,6 +223,10 @@ pub async fn maintain(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
     ] {
         sqlx::query(sql).bind(now).execute(&mut *db).await?;
     }
+    sqlx::query("DELETE FROM qr_login_requests WHERE expires_at<=?")
+        .bind(now - 300)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("DELETE FROM challenges WHERE expires_at<=?")
         .bind(now - 300)
         .execute(&mut *db)

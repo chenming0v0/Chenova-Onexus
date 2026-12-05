@@ -147,9 +147,16 @@ pub async fn login(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResu
         .filter(|r| r.get::<i64, _>("active") == 1 && valid)
         .ok_or_else(|| ApiError::new(401, "INVALID_CREDENTIALS"))?;
     let id: String = row.get("account_id");
+    issue_account_token(db, &id, now).await
+}
+pub(super) async fn issue_account_token(
+    db: &mut SqliteConnection,
+    id: &str,
+    now: i64,
+) -> ApiResult<Value> {
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM tokens WHERE account_id=? AND device_id IS NULL")
-            .bind(&id)
+            .bind(id)
             .fetch_one(&mut *db)
             .await?;
     if count >= 32 {
@@ -158,12 +165,12 @@ pub async fn login(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResu
     let token = crypto::token("a1_")?;
     sqlx::query("INSERT INTO tokens(hash,account_id,expires_at) VALUES (?,?,?)")
         .bind(crypto::digest(token.as_bytes()))
-        .bind(&id)
+        .bind(id)
         .bind(now + 86400)
         .execute(&mut *db)
         .await?;
     Ok(
-        json!({"access_token":token,"token_type":"Bearer","expires_at":now+86400,"account":account(db,&id).await?}),
+        json!({"access_token":token,"token_type":"Bearer","expires_at":now+86400,"account":account(db,id).await?}),
     )
 }
 pub async fn limits(
@@ -193,6 +200,20 @@ pub async fn limits(
         }
         "get_health" | "get_capabilities" | "get_relay_config" | "get_relay_registry" => {
             store::rate(db, &format!("meta:{ip}"), 60, 60, now).await?
+        }
+        "create_qr_login" => store::rate(db, &format!("qr-create:{ip}"), 5, 60, now).await?,
+        "issue_punch_grant" => {
+            store::rate(
+                db,
+                &format!(
+                    "punch:{}",
+                    p.ok_or_else(ApiError::unauthenticated)?.device_only()?
+                ),
+                6,
+                60,
+                now,
+            )
+            .await?
         }
         "create_device_challenge" | "register_device" => {
             store::rate(

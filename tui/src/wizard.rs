@@ -6,14 +6,6 @@ use std::{net::Ipv4Addr, path::PathBuf};
 pub async fn run() -> DeployResult<()> {
     let theme = ColorfulTheme::default();
     println!("辰·枢纽部署向导 · HTTPS + 标准TURN");
-    let mode = Select::with_theme(&theme)
-        .with_prompt("部署方式")
-        .items(["自建全家桶 / 检查已有部署", "Cloudflare两段部署命令与配置"])
-        .default(0)
-        .interact()?;
-    if mode == 1 {
-        return super::cloudflare::run();
-    }
     let dir: String = Input::with_theme(&theme)
         .with_prompt("私有状态目录")
         .default("onexus-data".into())

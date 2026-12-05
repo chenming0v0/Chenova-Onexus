@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-mod cloudflare;
 mod wizard;
 #[tokio::main]
 async fn main() {

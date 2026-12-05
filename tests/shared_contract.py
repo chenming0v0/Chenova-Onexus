@@ -20,8 +20,11 @@ def check(root, binaries, scenario="shared"):
                                NODE_EXTRA_CA_CERTS=str(h.cert),
                                ONEXUS_TEST_DB=str(h.data / "onexus.sqlite3"),
                                ONEXUS_TEST_PYTHON=sys.executable)
-            subprocess.run(["node", str(root / "cf-edge/scripts/smoke.mjs")],
-                           env=environment, check=True, timeout=120)
+            result = subprocess.run(["node", str(root / "tests/scenarios/smoke.mjs")], env=environment,
+                                    check=True, timeout=120, stdout=subprocess.PIPE)
+            for method, path, status, value in json.loads(result.stdout):
+                if value is not None:
+                    h.validate_response(h.operation(method, path), status, value)
         finally:
             h.close()
 

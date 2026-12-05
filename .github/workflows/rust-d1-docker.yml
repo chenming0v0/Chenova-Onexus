@@ -23,9 +23,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 同步超仓根目录的唯一 openapi.yaml
-        env:
-          # 独立检出使用与此后端版本配套的超仓契约。
-          OPENAPI_SOURCE_REF: 7a04b6b5a0c6316e49e3cccf6f634e3793607ec4
         run: python3 scripts/fetch_openapi.py
       - name: Install Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy

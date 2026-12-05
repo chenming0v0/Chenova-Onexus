@@ -13,6 +13,9 @@ async fn session_creation_binds_account_and_current_device_code() {
         include_str!("../../migrations/0004_media_lease.sql"),
         include_str!("../../migrations/0005_pairing_credentials.sql"),
         include_str!("../../migrations/0006_device_verification.sql"),
+        include_str!("../../migrations/0007_qr_login.sql"),
+        include_str!("../../migrations/0008_device_assist.sql"),
+        include_str!("../../migrations/0009_session_routes.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut db).await.unwrap();
     }
@@ -81,10 +84,18 @@ async fn session_creation_binds_account_and_current_device_code() {
     .unwrap();
     assert_eq!(direct["state"], "accepted");
     assert!(direct.get("authorization_method").is_none());
+    let guest = Principal {
+        account: "b".into(),
+        device: Some(ids[2].clone()),
+        token_hash: String::new(),
+    };
+    let invitation = super::super::assist::issue(&mut db, &guest, &ids[2], &json!({}), 100)
+        .await
+        .unwrap();
     let assisted = create(
         &mut db,
         &principal,
-        &request(json!({"target_username":"owner_b","target_device_code":"BBBBBBBB01"})),
+        &request(json!({"target_username":"owner_b","target_device_code":invitation["verification_code"]})),
         &crypto::id().unwrap(),
         100,
     )

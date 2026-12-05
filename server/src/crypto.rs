@@ -143,7 +143,7 @@ pub async fn check_password(password: String, hash: String) -> ApiResult<bool> {
 }
 
 #[cfg(test)]
-mod pairing_tests {
+mod device_code_tests {
     #[test]
     fn generated_credentials_match_contract() {
         for _ in 0..64 {
