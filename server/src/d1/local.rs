@@ -34,6 +34,16 @@ const TABLES: &[(&str, &[&str])] = &[
         ],
     ),
     ("tokens", &["hash", "account_id", "device_id", "expires_at"]),
+    (
+        "account_refresh_sessions",
+        &[
+            "refresh_hash",
+            "account_id",
+            "expires_at",
+            "current_access_hash",
+            "previous_access_hash",
+        ],
+    ),
 ];
 fn object(columns: &[&str], prefix: &str) -> String {
     format!(
@@ -145,6 +155,7 @@ pub async fn restore(db: &mut SqliteConnection, records: &[Value]) -> DeployResu
         "idempotency",
         "sessions",
         "challenges",
+        "account_refresh_sessions",
         "tokens",
         "devices",
         "accounts",

@@ -88,6 +88,7 @@ async fn local_pool() -> SqlitePool {
         include_str!("../../migrations/0007_qr_login.sql"),
         include_str!("../../migrations/0008_device_assist.sql"),
         include_str!("../../migrations/0009_session_routes.sql"),
+        include_str!("../../migrations/0010_account_refresh.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&pool).await.unwrap();
     }
@@ -359,3 +360,6 @@ async fn verification_code_survives_remote_restore_after_rotation() {
     assert_eq!(row.get::<String, _>("verification_code"), "ZYXWV98765");
     task.abort();
 }
+
+#[path = "session_recovery_tests.rs"]
+mod session_recovery_tests;

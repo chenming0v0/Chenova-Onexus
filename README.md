@@ -4,6 +4,8 @@ Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实
 
 推荐将高频状态通信留在自有服务器的部署方式见 [Rust + D1 + Docker](deploy/README.md)：Rust 承担 API、心跳和会话协调，D1 保存长期数据，正常心跳与邮箱轮询不访问 Cloudflare。
 
+密码登录和扫码领取可通过 `Prefer: persistent-session` 请求长期会话。访问令牌有效期为 24 小时，每次成功续期后，刷新凭据可再使用 90 天。退出会撤销该次登录的凭据。升级服务时，已有访问令牌按原期限生效；下一次使用支持长期会话的客户端登录时即可获得刷新凭据。
+
 ## 自建部署
 
 下载与系统匹配的发布包及对应源码包，可按发布页核对文件大小。Linux 包面向 Ubuntu 24.04 / glibc 2.39，Windows 包面向 Windows x64。编译和运行验收在 GitHub Actions 完成。
