@@ -47,9 +47,10 @@ Rust 在 D1 确认成功、本地事务提交后才返回成功。网络超时�
 
    编辑 `.env`，填入客户端实际访问的 HTTPS origin、账户 ID 与数据库 UUID。Token 通过 Compose secret 挂载，不放入环境变量、镜像或配置内容。
 
-3. 从仓库根目录运行：
+3. 在 Onexus 根目录用 Python 3 同步接口契约，然后启动容器。超仓检出会读取同级的 `../openapi.yaml`，单独检出 Onexus 会从 MoFo-Remote 的 `dev` 读取。需要复现指定版本时，可通过 `OPENAPI_SOURCE_REF` 指定超仓提交。
 
    ```sh
+   python3 scripts/fetch_openapi.py
    docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
    docker compose --env-file deploy/.env -f deploy/compose.yaml logs onexus
    ```
@@ -105,6 +106,7 @@ D1 不可达时启动失败；运行中未发生持久变更的请求继续由�
 ## 验证
 
 ```sh
+python3 scripts/fetch_openapi.py
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets
 cargo fmt --all -- --check
