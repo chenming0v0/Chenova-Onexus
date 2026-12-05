@@ -28,7 +28,7 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *tx)
         .await?;
-    if version > 9 {
+    if version > 10 {
         return Err("数据库版本高于当前程序".into());
     }
     if version == 0 {
@@ -73,6 +73,11 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     }
     if version < 9 {
         sqlx::raw_sql(include_str!("../migrations/0009_session_routes.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 10 {
+        sqlx::raw_sql(include_str!("../migrations/0010_account_refresh.sql"))
             .execute(&mut *tx)
             .await?;
     }
@@ -218,6 +223,7 @@ pub async fn maintain(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
         "DELETE FROM assist_codes WHERE expires_at<=?",
         "DELETE FROM events WHERE expires_at<=?",
         "DELETE FROM tokens WHERE expires_at<=?",
+        "DELETE FROM account_refresh_sessions WHERE expires_at<=?",
         "DELETE FROM idempotency WHERE expires_at<=?",
         "DELETE FROM rate_limits WHERE expires_at<=?",
     ] {

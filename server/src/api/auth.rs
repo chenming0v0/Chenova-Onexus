@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::input;
+use super::{account_sessions, input};
 use crate::{
     config::Config,
     crypto,
@@ -126,7 +126,12 @@ pub async fn register(
     .await?;
     account(db, &id).await
 }
-pub async fn login(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResult<Value> {
+pub async fn login(
+    db: &mut SqliteConnection,
+    body: &Value,
+    now: i64,
+    persistent: bool,
+) -> ApiResult<Value> {
     input::fields(body, &["username", "password"], &[])?;
     let name = input::username(body)?;
     let password = input::password(body)?;
@@ -147,31 +152,7 @@ pub async fn login(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResu
         .filter(|r| r.get::<i64, _>("active") == 1 && valid)
         .ok_or_else(|| ApiError::new(401, "INVALID_CREDENTIALS"))?;
     let id: String = row.get("account_id");
-    issue_account_token(db, &id, now).await
-}
-pub(super) async fn issue_account_token(
-    db: &mut SqliteConnection,
-    id: &str,
-    now: i64,
-) -> ApiResult<Value> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM tokens WHERE account_id=? AND device_id IS NULL")
-            .bind(id)
-            .fetch_one(&mut *db)
-            .await?;
-    if count >= 32 {
-        return Err(ApiError::quota());
-    }
-    let token = crypto::token("a1_")?;
-    sqlx::query("INSERT INTO tokens(hash,account_id,expires_at) VALUES (?,?,?)")
-        .bind(crypto::digest(token.as_bytes()))
-        .bind(id)
-        .bind(now + 86400)
-        .execute(&mut *db)
-        .await?;
-    Ok(
-        json!({"access_token":token,"token_type":"Bearer","expires_at":now+86400,"account":account(db,id).await?}),
-    )
+    account_sessions::issue(db, &id, now, persistent).await
 }
 pub async fn limits(
     db: &mut SqliteConnection,
@@ -275,6 +256,10 @@ mod tests {
             .execute(&mut db)
             .await
             .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0010_account_refresh.sql"))
+            .execute(&mut db)
+            .await
+            .unwrap();
         let hash = crypto::hash_password("legacy-password-12".into())
             .await
             .unwrap();
@@ -290,9 +275,20 @@ mod tests {
         .unwrap();
         let body = json!({"username":"legacy_user","password":"legacy-password-12"});
         assert!(input::registration_password(&body).is_err());
-        let response = login(&mut db, &body, 2).await.unwrap();
+        let response = login(&mut db, &body, 2, false).await.unwrap();
+        assert!(response.get("refresh_token").is_none());
+        let persistent = login(&mut db, &body, 2, true).await.unwrap();
+        assert!(
+            persistent["refresh_token"]
+                .as_str()
+                .unwrap()
+                .starts_with("r1_")
+        );
         assert_eq!(response["account"]["username"], "legacy_user");
         let wrong = json!({"username":"legacy_user","password":"another-old-password"});
-        assert_eq!(login(&mut db, &wrong, 2).await.unwrap_err().status, 401);
+        assert_eq!(
+            login(&mut db, &wrong, 2, true).await.unwrap_err().status,
+            401
+        );
     }
 }

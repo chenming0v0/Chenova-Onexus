@@ -17,6 +17,14 @@ export const operations = {
     "method": "POST",
     "path": "/v0/auth/login"
   },
+  "refresh_account_session": {
+    "method": "POST",
+    "path": "/v0/auth/refresh"
+  },
+  "revoke_account_refresh": {
+    "method": "POST",
+    "path": "/v0/auth/revoke"
+  },
   "create_qr_login": {
     "method": "POST",
     "path": "/v0/auth/qr_login"

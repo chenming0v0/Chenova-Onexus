@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod account_sessions;
 mod assist;
 mod auth;
 mod cursor;
@@ -79,6 +80,8 @@ pub const OPERATIONS: &[(&str, &str, &str)] = &[
     ("GET", "/v0/capabilities", "get_capabilities"),
     ("POST", "/v0/auth/register", "register_account"),
     ("POST", "/v0/auth/login", "login"),
+    ("POST", "/v0/auth/refresh", "refresh_account_session"),
+    ("POST", "/v0/auth/revoke", "revoke_account_refresh"),
     ("POST", "/v0/auth/qr_login", "create_qr_login"),
     ("GET", "/v0/auth/qr_login/{request_id}", "preview_qr_login"),
     (
@@ -313,7 +316,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         );
         response.headers_mut().insert(
             "access-control-allow-headers",
-            HeaderValue::from_static("Authorization, Content-Type, Idempotency-Key"),
+            HeaderValue::from_static("Authorization, Content-Type, Idempotency-Key, Prefer"),
         );
         return Ok(response);
     }
@@ -372,6 +375,8 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         "get_relay_registry",
         "register_account",
         "login",
+        "refresh_account_session",
+        "revoke_account_refresh",
         "create_qr_login",
         "poll_qr_login",
         "cancel_qr_login",
@@ -474,11 +479,31 @@ async fn dispatch(
         "poll_qr_login" | "cancel_qr_login" => {
             return Ok((
                 200,
-                qr_login::claim(db, id, body, now, op == "cancel_qr_login").await?,
+                qr_login::claim(
+                    db,
+                    id,
+                    body,
+                    now,
+                    op == "cancel_qr_login",
+                    account_sessions::persistent(headers),
+                )
+                .await?,
             ));
         }
         "register_account" => return Ok((201, auth::register(db, config, body, now).await?)),
-        "login" => return Ok((200, auth::login(db, body, now).await?)),
+        "login" => {
+            return Ok((
+                200,
+                auth::login(db, body, now, account_sessions::persistent(headers)).await?,
+            ));
+        }
+        "refresh_account_session" => {
+            return Ok((200, account_sessions::renew(db, body, now).await?));
+        }
+        "revoke_account_refresh" => {
+            account_sessions::revoke(db, body).await?;
+            return Ok((204, Value::Null));
+        }
         _ => {}
     }
     let p = p.ok_or_else(ApiError::unauthenticated)?;
@@ -498,11 +523,7 @@ async fn dispatch(
     };
     let value = match op {
         "logout" => {
-            p.account_only()?;
-            sqlx::query("DELETE FROM tokens WHERE hash=?")
-                .bind(&p.token_hash)
-                .execute(db)
-                .await?;
+            account_sessions::logout(db, p).await?;
             return Ok((204, Value::Null));
         }
         "sponsor_route" => route_service::sponsor(db, config, p, body, now).await?,

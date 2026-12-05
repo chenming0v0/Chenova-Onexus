@@ -16,6 +16,7 @@ async fn session_creation_binds_account_and_current_device_code() {
         include_str!("../../migrations/0007_qr_login.sql"),
         include_str!("../../migrations/0008_device_assist.sql"),
         include_str!("../../migrations/0009_session_routes.sql"),
+        include_str!("../../migrations/0010_account_refresh.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut db).await.unwrap();
     }
