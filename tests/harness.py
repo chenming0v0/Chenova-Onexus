@@ -185,7 +185,7 @@ class Harness:
         body = {**request, "challenge_id": challenge["challenge_id"], "proof": b64(key.sign(raw)),
                 "display_name": "云端验证设备", "platform": "windows"}
         value = self.request("POST", "/v0/devices", body, account, status=expected)
-        return {"id": request["device_id"], "code": value["device"]["device_code"], "pairing_password": value["pairing_password"], "token": value["device_token"], "identity": (key, request), "registration": body}
+        return {"id": request["device_id"], "code": value["device"]["verification_code"], "username": self.request("GET", "/v0/account", token=account)["username"], "token": value["device_token"], "identity": (key, request), "registration": body}
 
     def lease(self, device, accepting=True):
         body = {"accepting_sessions": accepting}
@@ -198,5 +198,5 @@ class Harness:
         return {**fixture["transport_identity"], "server_name": f"d-{device['id'][:32]}.{device['id'][32:]}.devices.ornova.invalid"}
 
     def session(self, source, target, idem=None):
-        return self.request("POST", "/v0/sessions", {"target_device_code": target["code"], "pairing_password": target["pairing_password"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"},
+        return self.request("POST", "/v0/sessions", {"target_device_code": target["code"], "target_username": target["username"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo"},
                             source["token"], status=201, idem=idem or uuid.uuid4().hex)

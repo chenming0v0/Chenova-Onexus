@@ -81,11 +81,11 @@ pub async fn create(
     input::fields(
         body,
         &["wire_version", "requested_grant"],
-        &["target_device_id", "target_device_code", "pairing_password"],
+        &["target_device_id", "target_device_code", "target_username"],
     )?;
     let by_id = body.get("target_device_id").is_some();
     let by_code = body.get("target_device_code").is_some();
-    if by_id == by_code {
+    if by_id == by_code || by_code != body.get("target_username").is_some() {
         return Err(ApiError::invalid());
     }
     let target_row = if by_id {
@@ -99,7 +99,9 @@ pub async fn create(
             .ok_or_else(ApiError::missing)?
     } else {
         let code = input::device_code(body, "target_device_code")?;
-        sqlx::query("SELECT * FROM devices WHERE device_code=? AND revoked=0")
+        let owner = input::username_field(body, "target_username")?;
+        sqlx::query("SELECT d.* FROM devices d JOIN accounts a ON a.account_id=d.account_id WHERE a.username=? AND a.active=1 AND d.verification_code=? AND d.revoked=0")
+            .bind(owner)
             .bind(code)
             .fetch_optional(&mut *db)
             .await?
@@ -107,19 +109,6 @@ pub async fn create(
     };
     let target = target_row.get::<String, _>("device_id");
     let target_ref = target.as_str();
-    let target_account: String = target_row.get("account_id");
-    let needs_pairing = target_account != p.account;
-    if needs_pairing {
-        let password =
-            input::pairing_password(body).map_err(|_| ApiError::new(401, "INVALID_CREDENTIALS"))?;
-        let pairing_hash: Option<String> = target_row.get("pairing_hash");
-        let Some(pairing_hash) = pairing_hash else {
-            return Err(ApiError::new(401, "INVALID_CREDENTIALS"));
-        };
-        if !crypto::check_password(password, pairing_hash).await? {
-            return Err(ApiError::new(401, "INVALID_CREDENTIALS"));
-        }
-    }
     if device == target_ref {
         return Err(ApiError::invalid());
     }
@@ -168,8 +157,8 @@ pub async fn create(
         }
     }
     let id = crypto::id()?;
-    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at,context_id,admission_secret,admission_expires_at) VALUES (?,?,?,?,?,'accepted',1,?,?,?,?,?)")
-        .bind(&id).bind(&p.account).bind(device).bind(&target).bind(grant).bind(now).bind(now+120).bind(context).bind(admission).bind(now+60).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO sessions(session_id,assisted,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at,context_id,admission_secret,admission_expires_at) VALUES (?,?,?,?,?,?,'accepted',1,?,?,?,?,?)")
+        .bind(&id).bind(by_code).bind(&p.account).bind(device).bind(&target).bind(grant).bind(now).bind(now+120).bind(context).bind(admission).bind(now+60).execute(&mut *db).await?;
     super::media_lease::initialize(db, &id, grant, now).await?;
     sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id IN(?,?)")
         .bind(now + 120)
@@ -370,3 +359,7 @@ pub async fn publish(
     store::event(db, &peer, id, revision, "candidates_updated", now).await?;
     Ok(json!({"session_id":id,"candidate_generation":generation,"session_revision":revision}))
 }
+
+#[cfg(test)]
+#[path = "session_authorization_tests.rs"]
+mod authorization_tests;

@@ -132,7 +132,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
     args = parser.parse_args()
-    spec = yaml.load((ROOT / "openapi.yaml").read_text(encoding="utf-8"), Loader=UniqueLoader)
+    from fetch_openapi import main as fetch_contract
+    fetch_contract()
+    contract = (ROOT / "openapi.yaml").read_text(encoding="utf-8")
+    spec = yaml.load(contract, Loader=UniqueLoader)
     assert spec["openapi"] == "3.1.0"
     verify_grants(spec)
     verify_media_lease(spec)
@@ -165,11 +168,10 @@ def main():
     assert routes == operations, "路由与 OpenAPI 不一致"
     projection = json.dumps(strip(spec), ensure_ascii=False, indent=2) + "\n"
     ui_ops = "// SPDX-License-Identifier: AGPL-3.0-only\n// 从 openapi.yaml 生成；用 verify_openapi.py --sync 更新。\nexport const operations = " + json.dumps(operations, ensure_ascii=False, indent=2) + ";\n"
-    derived = {ROOT / "cf-edge/src/contract.json": projection, ROOT / "webui/operations.js": ui_ops,
-               ROOT / "webui/openapi.yaml": (ROOT / "openapi.yaml").read_text(encoding="utf-8")}
+    derived = {ROOT / "cf-edge/src/contract.json": projection, ROOT / "webui/operations.js": ui_ops}
     derived[ROOT / "cf-edge/src/openapi.ts"] = (
         "// SPDX-License-Identifier: AGPL-3.0-only\n// CI 从唯一正式契约生成；勿手动编辑。\n"
-        + "export const openapiYaml=" + json.dumps((ROOT / "openapi.yaml").read_text(encoding="utf-8"), ensure_ascii=False) + ";\n"
+        + "export const openapiYaml=" + json.dumps(contract, ensure_ascii=False) + ";\n"
     )
     derived[ROOT / "tests/fixtures/punch.json"] = json.dumps(punch_vectors(), ensure_ascii=False, indent=2) + "\n"
     for path, content in derived.items():
@@ -178,7 +180,7 @@ def main():
             path.write_text(content, encoding="utf-8", newline="\n")
         else:
             assert path.read_text(encoding="utf-8") == content, f"契约投影未同步: {path}"
-    for path in [ROOT / "openapi.yaml", *derived]:
+    for path in derived:
         assert b"\r" not in path.read_bytes(), f"行尾必须为 LF: {path}"
     js = (ROOT / "webui/app.js").read_text(encoding="utf-8")
     assert not any(x in js for x in ("innerHTML", "localStorage", "sessionStorage"))

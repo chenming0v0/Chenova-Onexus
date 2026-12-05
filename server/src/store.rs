@@ -28,7 +28,7 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *tx)
         .await?;
-    if version > 5 {
+    if version > 6 {
         return Err("数据库版本高于当前程序".into());
     }
     if version == 0 {
@@ -53,6 +53,11 @@ pub async fn open(config: &Config) -> DeployResult<SqlitePool> {
     }
     if version < 5 {
         sqlx::raw_sql(include_str!("../migrations/0005_pairing_credentials.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version < 6 {
+        sqlx::raw_sql(include_str!("../migrations/0006_device_verification.sql"))
             .execute(&mut *tx)
             .await?;
     }

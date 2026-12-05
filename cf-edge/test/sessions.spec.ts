@@ -23,11 +23,16 @@ it("同账号设备身份可直接授权，候选与会话仍按设备令牌隔�
   expect((await api("GET","/v0/sessions",source.token)).value.items.some((x:any)=>x.session_id===id)).toBe(true);
   const closed=await api("POST",`${path}/close`,source.token,{reason:"coordination_complete"},objectId());expect(closed.value.state).toBe("closed");expect(closed.value).not.toHaveProperty("admission");
 });
-it("跨账号必须使用设备码和配对密码，凭据通过后直接授权",async()=>{
+it("跨账号使用对方的账号和设备验证码直接协助",async()=>{
   const {source,target}=await pair(),other=await account(),foreign=await device(other.token);
-  const wrong=await api("POST","/v0/sessions",foreign.token,{target_device_code:target.code,pairing_password:"Incorrect-Pair.7x",wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},objectId());
+  const wrong=await api("POST","/v0/sessions",foreign.token,{target_device_code:target.code,target_username:other.username,wire_version:"ornova/0.2",requested_grant:"diagnostic_echo"},objectId());
   expect(wrong.status).toBe(401);expect(wrong.value.error.code).toBe("INVALID_CREDENTIALS");
-  const created=await create(foreign,target);expect(created.status).toBe(201);expect(created.value.state).toBe("accepted");
+  const body={wire_version:"ornova/0.2",requested_grant:"media_session"};
+  for(const fields of [{target_device_code:target.code},{target_username:target.username},{target_device_id:target.id,target_device_code:target.code,target_username:target.username}])
+    expect((await api("POST","/v0/sessions",foreign.token,{...body,...fields},objectId())).status).toBe(400);
+  expect((await api("POST","/v0/sessions",foreign.token,{...body,target_username:target.username,target_device_code:"0000000000"},objectId())).status).toBe(401);
+  expect((await api("POST","/v0/sessions",foreign.token,{...body,target_device_id:target.id},objectId())).status).toBe(404);
+  const created=await create(foreign,target);expect(created.value.authorization_method).toBe("account_device_code");expect(created.status).toBe(201);expect(created.value.state).toBe("accepted");
   const id=created.value.session_id;
   expect((await api("GET",`/v0/sessions/${id}`,target.token)).status).toBe(200);
   expect((await api("POST",`/v0/sessions/${id}/accept`,target.token,{expected_revision:1},objectId())).status).toBe(200);

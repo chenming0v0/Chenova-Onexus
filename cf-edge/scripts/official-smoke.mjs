@@ -97,7 +97,7 @@ async function registerDevice(accountToken, accountId, displayName) {
     display_name: displayName,
     platform: "windows",
   }, undefined, 201);
-  return { id: deviceId, code: registration.device.device_code, pairing_password: registration.pairing_password, token: registration.device_token };
+  return { id: deviceId, code: registration.device.verification_code, token: registration.device_token };
 }
 
 async function bestEffort(method, path, token, data, idempotencyKey) {
@@ -154,8 +154,7 @@ try {
     { accepting_sessions: true, listen_window_seconds: 120 }, undefined, 200);
   accountState.closeKey = randomId();
   const pending = await call("POST", "/v0/sessions", source.token, {
-    target_device_code: target.code,
-    pairing_password: target.pairing_password,
+    target_device_id:target.id,
     wire_version: "ornova/0.2",
     requested_grant: "diagnostic_echo",
   }, randomId(), 201);

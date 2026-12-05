@@ -29,7 +29,7 @@ export async function mediaGrantScenario(call,fixture) {
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     if(!previous)await post("/v0/devices",owner,{...input,proof:Buffer.alloc(64).toString("base64url")},403);
     const registered=await post("/v0/devices",owner,{...input,proof},previous?200:201);
-    const d={id:device_id,code:registered.device.device_code,pairing_password:registered.pairing_password,token:registered.device_token,keys,owner};devices.push(d);return d;
+    const d={id:device_id,code:registered.device.verification_code,username:owner.username,token:registered.device_token,keys,owner};devices.push(d);return d;
   }
   const clean=(s,grant,state)=>{
     assert.equal(s.requested_grant,grant);assert.equal(s.state,state);
@@ -45,7 +45,7 @@ export async function mediaGrantScenario(call,fixture) {
     await fixture("rates");
     const third=await enroll(owner),foreign=await enroll(foreignOwner);
     await request("PUT",`/v0/devices/${target.id}/lease`,target.token,{accepting_sessions:true,listen_window_seconds:120});
-    const input={target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"media_session"};
+    const input={target_device_code:target.code,target_username:target.username,wire_version:"ornova/0.2",requested_grant:"media_session"};
     const create=(grant="media_session",key=id())=>post("/v0/sessions",source,{...input,requested_grant:grant},201,key);
     await fixture("rates");
     for(const requested_grant of ["unknown","MediaSession","",null,["media_session"],"diagnostic_echo,media_session"]) {
@@ -53,7 +53,7 @@ export async function mediaGrantScenario(call,fixture) {
     }
     const missing={...input};delete missing.requested_grant;
     await post("/v0/sessions",source,missing,400);
-    await post("/v0/sessions",foreign,{...input,pairing_password:"Wrong-Pair.42"},401);
+    await post("/v0/sessions",foreign,{...input,target_username:foreignOwner.username},401);
     await fixture("rates");
     const createKey=id(),media=await create("media_session",createKey),mediaPath=path(media);
     clean(media,"media_session","accepted");assert.ok(media.admission);
