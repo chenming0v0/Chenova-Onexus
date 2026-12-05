@@ -43,13 +43,11 @@ async def check(h, server):
         h.clear_rates()
         h.lease(target)
         value = h.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": grant}, source["token"], status=201, idem=uuid.uuid4().hex)
+        assert value["state"] == "accepted" and value["requested_grant"] == grant and "admission" in value
         return f"/v0/sessions/{value['session_id']}"
 
     def issue(path, device, status=200):
         return h.request("PUT", path + "/relay", {"expected_grant": "media_session"}, device["token"], status=status)
-
-    def accept(path, grant="media_session"):
-        return h.request("POST", path + "/accept", {"expected_revision": 1, "expected_grant": grant}, target["token"], idem=uuid.uuid4().hex)
 
     def renew(path, generation):
         for device in (source, target):
@@ -71,7 +69,6 @@ async def check(h, server):
         await retire(protocol)
 
     async def connected(path):
-        accept(path)
         a, b = await allocated(issue(path, source)), await allocated(issue(path, target))
         await request(a, stun.Method.CREATE_PERMISSION, **{"XOR-PEER-ADDRESS": b.relayed_address})
         await request(b, stun.Method.CREATE_PERMISSION, **{"XOR-PEER-ADDRESS": a.relayed_address})
@@ -90,7 +87,6 @@ async def check(h, server):
         assert h.request("GET", "/v0/capabilities")["features"]["relay"]
         assert h.request("GET", "/v0/relay/registry")["verification"] == "unverified"
         path = create()
-        accept(path)
         candidate_expiry = int(time.time()) + 55
         candidates = [{"kind": kind, "transport": "udp", "address": address, "port": 50000, "expires_at": candidate_expiry}
                       for kind, address in (("host", "192.168.1.10"), ("srflx", "198.51.100.20"), ("relay", "11.76.0.1"))]
@@ -101,15 +97,13 @@ async def check(h, server):
             invalid = [{"kind": "relay", "transport": "udp", "address": invalid_address, "port": 50000, "expires_at": candidate_expiry}]
             h.request("PUT", path + "/candidates", {"candidate_generation": 2, "transport_identity": h.transport_identity(source), "candidates": invalid}, source["token"], status=400)
         h.request("POST", path + "/close", {"reason": "coordination_complete"}, source["token"], idem=uuid.uuid4().hex)
-        path = create()
         issue(path, source, 409)
+        path = create()
         issue(path, third, 404)
         h.request("PUT", path + "/relay", {"expected_grant": "media_session"}, owner, status=403)
         h.request("PUT", path + "/relay", {"expected_grant": "diagnostic_echo"}, source["token"], status=400)
         diagnostic = create("diagnostic_echo")
-        accept(diagnostic, "diagnostic_echo")
         issue(diagnostic, source, 409)
-        accept(path)
         credentials = issue(path, source)
         assert issue(path, source)["username"] == credentials["username"]
         await denied(client(server, {}))
@@ -140,7 +134,7 @@ async def check(h, server):
         h.request("DELETE", path + "/lease", token=target["token"])
         issue(path, source, 409)
         await retire(a, b)
-        print("TURN 批准、鉴权、配额、Refresh=0/1、限流及 HTTP 凭据撤销通过", flush=True)
+        print("TURN 账号授权、鉴权、配额、Refresh=0/1、限流及 HTTP 凭据撤销通过", flush=True)
 
         # 双方真实续租；协调窗口不控制已批准媒体会话的 TURN 刷新。
         path = create()
@@ -219,7 +213,7 @@ async def check(h, server):
         print("TURN 设备撤销双向断流通过", flush=True)
         return {"data_attribute_codec": True, "data_codec_payload_lengths": 1453, "empty_udp": True,
                 "payload_boundaries": [0, 1, 3, 1452, 1453], "send_data_indications": True,
-                "explicit_media_approval": True, "admission_60_seconds": True,
+                "account_media_authorization": True, "admission_60_seconds": True,
                 "media_lease_revoke": True, "session_close": True, "allocation_expiry": expiry}
     finally:
         for transport, protocol in clients:
