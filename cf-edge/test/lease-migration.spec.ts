@@ -23,7 +23,7 @@ it("v3升级保留诊断及媒体旧期限、事件和幂等记录，不自动�
   const events=(await db.prepare("SELECT * FROM events ORDER BY event_id").all()).results;
   await applyD1Migrations(db,env.TEST_MIGRATIONS);
   expect((await db.prepare("SELECT * FROM sessions ORDER BY session_id").all()).results).toEqual(before.map(r=>({...r,
-    coordination_expires_at:r.state==="accepted"?r.expires_at:null,media_lease_max_expires_at:null,
+    assisted:0,coordination_expires_at:r.state==="accepted"?r.expires_at:null,media_lease_max_expires_at:null,
     initiator_lease_expires_at:null,target_lease_expires_at:null,initiator_lease_generation:0,target_lease_generation:0})));
   expect((await db.prepare("SELECT * FROM events ORDER BY event_id").all()).results).toEqual(events);
   expect(await db.prepare("SELECT body_hash FROM idempotency").first("body_hash")).toBe("retained");
