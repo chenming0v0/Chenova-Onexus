@@ -51,7 +51,7 @@ def create_session(api, source, target):
     session = api.call("POST", "/v0/sessions", {
         "target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": "diagnostic_echo",
     }, source["token"], status=201, idem=True)
-    require(session["state"] == "pending", "session_not_pending")
+    require(session["state"] == "accepted" and "admission" in session, "session_not_authorized")
     return session
 
 
@@ -103,31 +103,32 @@ def scenario(runtime, evidence, *, punch_enabled=False):
         source, target, outsider = [enroll(api, owner) for _ in range(3)]
         api.call("PUT", f"/v0/devices/{target['id']}/lease",
                  {"accepting_sessions": True, "listen_window_seconds": 120}, target["token"])
-        pending = create_session(api, source, target)
         foreign = create_session(api, outsider, target)
         details.update(device_sha256=[digest(device["id"]) for device in (source, target, outsider)])
-    grant_path = f"/v0/sessions/{pending['session_id']}/punch_grants"
     request = {"probe_public_key": b64(secrets.token_bytes(32))}
-    with evidence.stage("pending_rejected") as details:
-        api.call("POST", grant_path, request, source["token"], status=409, code="STATE_CONFLICT")
+    with evidence.stage("closed_rejected") as details:
+        retired = create_session(api, source, target)
+        path = f"/v0/sessions/{retired['session_id']}"
+        closed = api.call("POST", path + "/close", {"reason": "user_cancelled"}, source["token"], idem=True)
+        require(closed["state"] == "closed" and "admission" not in closed, "session_not_closed")
+        api.call("POST", path + "/punch_grants", request, source["token"], status=409, code="STATE_CONFLICT")
         details.update(http_status=409, error_code="STATE_CONFLICT")
+    with evidence.stage("authorized_session") as details:
+        # 在签票窗口前段创建会话，留出验证过期和重新签票的时间。
+        now = time.time()
+        if now % 30 > 10:
+            wait_until(runtime, (int(now) // 30 + 1) * 30 + .2)
+        session = create_session(api, source, target)
+        details.update(session_sha256=digest(session["session_id"]),
+                       admission_expires_at=session["admission"]["expires_at"])
     with evidence.stage("foreign_device_rejected") as details:
-        api.call("POST", grant_path, request, outsider["token"], status=404, code="NOT_FOUND")
+        api.call("POST", f"/v0/sessions/{session['session_id']}/punch_grants",
+                 request, outsider["token"], status=404, code="NOT_FOUND")
         details.update(http_status=404, error_code="NOT_FOUND")
     with evidence.stage("foreign_session_rejected") as details:
         api.call("POST", f"/v0/sessions/{foreign['session_id']}/punch_grants",
                  request, source["token"], status=404, code="NOT_FOUND")
         details.update(http_status=404, error_code="NOT_FOUND")
-    with evidence.stage("accept_session") as details:
-        # 在窗口前段批准，给后续正反向 UDP 对照留足时间，且不消耗准入有效期。
-        now = time.time()
-        if now % 30 > 10:
-            wait_until(runtime, (int(now) // 30 + 1) * 30 + .2)
-        session = api.call("POST", f"/v0/sessions/{pending['session_id']}/accept",
-                           {"expected_revision": pending["revision"]}, target["token"], idem=True)
-        require(session["state"] == "accepted" and "admission" in session, "session_not_accepted")
-        details.update(session_sha256=digest(session["session_id"]),
-                       admission_expires_at=session["admission"]["expires_at"])
     with evidence.stage("cf_grant") as details:
         grant, summary = issue(api, session, source, target, public)
         details.update(summary)

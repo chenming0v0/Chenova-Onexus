@@ -11,8 +11,8 @@ import zlib
 
 COOKIE = 0x2112A442
 STAGES = (
-    "provenance", "runtime_start", "capabilities_before", "register_devices", "pending_rejected",
-    "foreign_device_rejected", "foreign_session_rejected", "accept_session",
+    "provenance", "runtime_start", "capabilities_before", "register_devices", "closed_rejected",
+    "authorized_session", "foreign_device_rejected", "foreign_session_rejected",
     "cf_grant", "udp_valid", "wrong_endpoint_rejected", "tampered_mac_rejected",
     "tampered_device_rejected", "same_ticket_recovery", "expired_rejected",
     "fresh_grant_recovery", "other_listener_positive_control", "capabilities_after", "cleanup",
