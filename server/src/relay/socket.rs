@@ -205,12 +205,17 @@ impl RelayAddressGenerator for Generator {
             socket.local_addr()?.port(),
         );
         let conn = RelaySocket {
-            runtime:Arc::downgrade(&runtime),
+            runtime: Arc::downgrade(&runtime),
             socket: Mutex::new(Some(Arc::new(socket))),
             grant: grant.clone(),
             slot: Mutex::new(Some(slot)),
             closed: Notify::new(),
             advertised,
+            local_ip: if runtime.config.bind.ip().is_unspecified() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                runtime.config.bind.ip()
+            },
             public_ip: runtime.config.public_ip,
             min_port: runtime.config.min_port,
             max_port: runtime.config.max_port,
@@ -229,12 +234,13 @@ impl RelayAddressGenerator for Generator {
     }
 }
 struct RelaySocket {
-    runtime:Weak<Runtime>,
+    runtime: Weak<Runtime>,
     socket: Mutex<Option<Arc<UdpSocket>>>,
     grant: Arc<Grant>,
     slot: Mutex<Option<Slot>>,
     closed: Notify,
     advertised: SocketAddr,
+    local_ip: IpAddr,
     public_ip: std::net::Ipv4Addr,
     min_port: u16,
     max_port: u16,
@@ -244,10 +250,25 @@ impl RelaySocket {
         self.socket.lock().unwrap().clone().ok_or_else(closed)
     }
     fn peer(&self, addr: SocketAddr) -> bool {
-        if let Some(route)=self.grant.sponsored.as_ref(){
-            let Some(runtime)=self.runtime.upgrade() else {return false;};
-            if addr.ip()!=IpAddr::V4(self.public_ip) {return false;}
-            return runtime.entries.lock().unwrap().values().any(|peer|peer.sponsored.as_ref()==Some(route) && peer.device!=self.grant.device && peer.live() && peer.sockets.lock().unwrap().iter().filter_map(Weak::upgrade).any(|s|s.local_addr().ok()==Some(addr)));
+        if let Some(route) = self.grant.sponsored.as_ref() {
+            let Some(runtime) = self.runtime.upgrade() else {
+                return false;
+            };
+            if addr.ip() != IpAddr::V4(self.public_ip) {
+                return false;
+            }
+            return runtime.entries.lock().unwrap().values().any(|peer| {
+                peer.sponsored.as_ref() == Some(route)
+                    && peer.device != self.grant.device
+                    && peer.live()
+                    && peer
+                        .sockets
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Weak::upgrade)
+                        .any(|s| s.local_addr().ok() == Some(addr))
+            });
         }
         policy::public_peer(addr.ip())
             && addr.port() != 0
@@ -280,6 +301,15 @@ impl Conn for RelaySocket {
                     Err(e) => return Err(e.into()),
                 },
             };
+            // 同机的两份临时分配经本地套接字转发，向 TURN 客户端报告原先协商的公网地址。
+            let peer = if self.grant.sponsored.is_some() {
+                if peer.ip() != self.local_ip {
+                    continue;
+                }
+                SocketAddr::new(self.public_ip.into(), peer.port())
+            } else {
+                peer
+            };
             if n <= 1452 && self.peer(peer) && self.grant.traffic(n) {
                 return Ok((n, peer));
             }
@@ -302,7 +332,12 @@ impl Conn for RelaySocket {
             );
             return Ok(buf.len());
         }
-        Ok(self.socket()?.send_to(buf, target).await?)
+        let destination = if self.grant.sponsored.is_some() {
+            SocketAddr::new(self.local_ip, target.port())
+        } else {
+            target
+        };
+        Ok(self.socket()?.send_to(buf, destination).await?)
     }
     fn local_addr(&self) -> Result<SocketAddr> {
         Ok(self.advertised)

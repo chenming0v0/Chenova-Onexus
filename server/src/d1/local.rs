@@ -24,8 +24,7 @@ const TABLES: &[(&str, &[&str])] = &[
         "devices",
         &[
             "device_id",
-            "device_code",
-            "pairing_hash",
+            "verification_code",
             "account_id",
             "public_key",
             "display_name",
@@ -54,7 +53,10 @@ pub async fn install(db: &mut SqliteConnection) -> DeployResult<()> {
     )
     .fetch_optional(&mut *db)
     .await?;
-    let upgrade = old.is_some_and(|sql| !sql.contains("pairing_hash"));
+    let upgrade = old
+        .as_ref()
+        .is_none_or(|sql| !sql.contains("verification_code"))
+        && revision(db).await?.is_some();
     if upgrade {
         for event in ["INSERT", "UPDATE", "DELETE"] {
             sqlx::query(&format!("DROP TRIGGER IF EXISTS d1_devices_{event}"))

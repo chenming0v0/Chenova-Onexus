@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { transportIdentity } from "./transport-fixture.mjs";
 const randomId=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
-// 同一组 HTTP 正反向断言供 workerd 与独立 Rust/CF staging 使用。
+// 通过实际 HTTP 接口验证 Rust 服务的设备授权与信令。
 /** @param {Function} call @param {{invites?: (string|undefined)[], purgeSessions?: (ids:string[])=>Promise<void>}} [options] */
 export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
   const accounts=[],devices=[];
@@ -22,7 +22,7 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     const challenge=await requireStatus(call("POST","/v0/device_challenges",owner,{device_id,identity_key}),201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const result=await requireStatus(call("POST","/v0/devices",owner,{challenge_id:challenge.challenge_id,device_id,identity_key,proof,display_name:"共享验收设备",platform:"windows"}),201);
-    const d={owner,id:device_id,code:result.device.device_code,token:result.device_token};devices.push(d);return d;
+    const d={owner,id:device_id,code:result.device.verification_code,token:result.device_token};devices.push(d);return d;
   }
   try {
     const caps=await requireStatus(call("GET","/v0/capabilities"),200);assert.equal(caps.features.signaling_mailbox,true);assert.deepEqual(caps.wire_versions,["ornova/0.2"]);
@@ -67,7 +67,7 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     const snapshot=await requireStatus(call("GET",path,target.token),200);assert.equal(snapshot.candidate_sets[0].device_id,source.id);assert.deepEqual(snapshot.candidate_sets[0].transport_identity,changed);assert.equal(snapshot.candidate_sets[0].candidate_generation,2);assert.equal(snapshot.candidate_sets[0].candidates[0].port,40001);
     const invite=await requireStatus(call("POST",`/v0/devices/${foreign.id}/assist_code`,foreign.token,{}),200);
     const other=await requireStatus(call("GET","/v0/account",foreignOwner),200);
-    const crossInput={target_account:other.username,verification_code:invite.verification_code,wire_version:input.wire_version,requested_grant:"media_session"};
+    const crossInput={target_username:other.username,target_device_code:invite.verification_code,wire_version:input.wire_version,requested_grant:"media_session"};
     const cross=await requireStatus(call("POST","/v0/sessions",source.token,crossInput,randomId()),201);
     await requireStatus(call("GET",`/v0/sessions/${cross.session_id}`,foreign.token),200);
     assert.equal(cross.state,"accepted");assert.ok(cross.admission);

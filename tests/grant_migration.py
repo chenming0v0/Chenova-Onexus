@@ -56,7 +56,7 @@ def check(root, binaries):
         h = Harness(root, binaries, temp, before_start=prepare)
         try:
             with closing(sqlite3.connect(saved["path"])) as db:
-                assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+                assert db.execute("PRAGMA user_version").fetchone()[0] == 9
                 assert db.execute("SELECT * FROM sessions ORDER BY session_id").fetchall() == [r+("diagnostic_echo", r[7] if r[4] == "accepted" else None, None, None, None, 0, 0) for r in saved["sessions"]]
                 assert db.execute("SELECT * FROM events ORDER BY event_id").fetchall() == [r+("diagnostic_echo",) for r in saved["events"]]
             for sid in (saved["pending"], saved["accepted"]):

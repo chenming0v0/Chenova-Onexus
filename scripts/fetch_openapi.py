@@ -17,7 +17,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / "openapi.yaml"
 SUPER_REPO = os.environ.get("OPENAPI_SOURCE_REPO", "chenming0v0/MoFo-Remote")
-SUPER_REF = os.environ.get("OPENAPI_SOURCE_REF", "dev")
+SUPER_REF = os.environ.get("OPENAPI_SOURCE_REF", "54b8e823f43ab22a20792844f9a329b8894a201d")
 
 
 def locate() -> tuple[str, str]:

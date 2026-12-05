@@ -17,7 +17,7 @@ pub fn identity(public: &str) -> ApiResult<Value> {
 pub fn snapshot(row: &SqliteRow, now: i64) -> ApiResult<Value> {
     let online = row.get::<i64, _>("revoked") == 0 && row.get::<i64, _>("lease_expires_at") > now;
     Ok(
-        json!({"device_id":row.get::<String,_>("device_id"),"device_code":row.get::<String,_>("device_code"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")}),
+        json!({"device_id":row.get::<String,_>("device_id"),"verification_code":row.get::<String,_>("verification_code"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")}),
     )
 }
 pub async fn owned(
@@ -128,7 +128,7 @@ pub async fn register(
         &row.get::<String, _>("signing_input"),
         input::string(body, "proof")?,
     )?;
-    let old = sqlx::query("SELECT account_id,revoked,device_code FROM devices WHERE device_id=?")
+    let old = sqlx::query("SELECT account_id,revoked FROM devices WHERE device_id=?")
         .bind(device)
         .fetch_optional(&mut *db)
         .await?;
@@ -156,11 +156,8 @@ pub async fn register(
     if old.is_some() {
         store::revoke_device_sessions(db, device, now).await?;
     }
-    let code = old
-        .as_ref()
-        .map(|r| r.get::<String, _>("device_code"))
-        .unwrap_or(crypto::device_code()?);
-    sqlx::query("INSERT INTO devices(device_id,device_code,account_id,public_key,display_name,platform,created_at,lease_expires_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET revoked=0,display_name=excluded.display_name,platform=excluded.platform,lease_expires_at=excluded.lease_expires_at,listening_until=0,polling_until=0")
+    let code = crypto::device_code()?;
+    sqlx::query("INSERT INTO devices(device_id,verification_code,account_id,public_key,display_name,platform,created_at,lease_expires_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET verification_code=excluded.verification_code,revoked=0,display_name=excluded.display_name,platform=excluded.platform,lease_expires_at=excluded.lease_expires_at,listening_until=0,polling_until=0")
         .bind(device).bind(code).bind(&p.account).bind(public).bind(name).bind(platform).bind(now).bind(now).execute(&mut *db).await?;
     sqlx::query("UPDATE challenges SET consumed=1 WHERE challenge_id=?")
         .bind(challenge)
@@ -221,7 +218,12 @@ pub async fn update(
     p.account_only()?;
     owned(db, p, id, false).await?;
     input::fields(body, &["display_name"], &[])?;
-    sqlx::query("UPDATE devices SET display_name=? WHERE device_id=?").bind(input::display(body)?).bind(id).execute(&mut *db).await?;
+    let name = input::display(body)?;
+    sqlx::query("UPDATE devices SET display_name=? WHERE device_id=?")
+        .bind(name)
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
     snapshot(&owned(db, p, id, false).await?, now)
 }
 pub async fn revoke(db: &mut SqliteConnection, p: &Principal, id: &str, now: i64) -> ApiResult<()> {

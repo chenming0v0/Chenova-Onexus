@@ -15,7 +15,6 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,6 +25,7 @@ def operations():
 
 
 def static(spec_path):
+    import yaml
     spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
     expected = {(verb.upper(), path, op["operationId"]) for path, methods in spec["paths"].items()
                 for verb, op in methods.items() if verb in ("get", "post", "put", "patch", "delete")
@@ -43,7 +43,7 @@ def static(spec_path):
     db = sqlite3.connect(":memory:")
     for migration in sorted((ROOT / "server/migrations").glob("*.sql")):
         db.executescript(migration.read_text(encoding="utf-8"))
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
     db.executescript((ROOT / "deploy/d1/schema.sql").read_text(encoding="utf-8"))
     local_source = (ROOT / "server/src/d1/local.rs").read_text(encoding="utf-8")
     for statement in re.findall(r'query\("(CREATE TABLE[^"\n]+)"\)', local_source):
@@ -227,7 +227,7 @@ def package(binaries, target):
         packed = Path(shutil.make_archive(str(dist / name), fmt, root_dir=dist, base_dir=name))
     upload = dist / "release-upload"
     upload.mkdir()
-    for source in (archive, packed):
+    for source in (archive, packed, ROOT / "openapi.yaml"):
         shutil.copy2(source, upload / source.name)
     print("发布包、对应源码和许可证已写入 release-upload。")
 

@@ -132,6 +132,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sync", action="store_true", help="同步由正式契约派生的文件")
     args = parser.parse_args()
+    from fetch_openapi import main as fetch_contract
+    fetch_contract()
     spec = yaml.load((ROOT / "openapi.yaml").read_text(encoding="utf-8"), Loader=UniqueLoader)
     assert spec["openapi"] == "3.1.0"
     verify_grants(spec)

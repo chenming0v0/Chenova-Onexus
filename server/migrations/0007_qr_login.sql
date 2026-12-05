@@ -14,4 +14,4 @@ CREATE TABLE qr_login_requests (
   )
 );
 CREATE INDEX qr_login_expiry ON qr_login_requests(expires_at);
-PRAGMA user_version=6;
+PRAGMA user_version=7;

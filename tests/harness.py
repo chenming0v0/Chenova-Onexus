@@ -159,8 +159,9 @@ class Harness:
                 schema = self.spec["components"]["responses"][schema["$ref"].split("/")[-1]]
             schema = schema["content"]["application/json"]["schema"]
         validator = Draft202012Validator({**schema, "components": self.spec["components"]}, format_checker=FormatChecker())
-        if list(validator.iter_errors(value)):
-            raise AssertionError("响应不满足共享 OpenAPI schema；输出已隐去凭据")
+        error = next(validator.iter_errors(value), None)
+        if error is not None:
+            raise AssertionError(f"{op['operationId']} HTTP {status} 字段 {list(error.absolute_path)} 不满足 {error.validator}")
 
     def account(self, name):
         self.request("POST", "/v0/auth/register", {"username": name, "password": self.password}, status=201)
@@ -188,7 +189,7 @@ class Harness:
         body = {**request, "challenge_id": challenge["challenge_id"], "proof": b64(key.sign(raw)),
                 "display_name": "云端验证设备", "platform": "windows"}
         value = self.request("POST", "/v0/devices", body, account, status=expected)
-        return {"id": request["device_id"], "code": value["device"]["device_code"], "token": value["device_token"], "identity": (key, request), "registration": body}
+        return {"id": request["device_id"], "code": value["device"]["verification_code"], "token": value["device_token"], "identity": (key, request), "registration": body}
 
     def lease(self, device, accepting=True):
         body = {"accepting_sessions": accepting}

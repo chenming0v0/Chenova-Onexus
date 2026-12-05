@@ -38,7 +38,15 @@ pub fn secret(text: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-pub fn issue_ticket(key: &[u8], sid: &str, device: &str, peer: &str, probe: &str, expires: i64, configured: &[Endpoint]) -> Option<(String, Vec<Endpoint>)> {
+pub fn issue_ticket(
+    key: &[u8],
+    sid: &str,
+    device: &str,
+    peer: &str,
+    probe: &str,
+    expires: i64,
+    configured: &[Endpoint],
+) -> Option<(String, Vec<Endpoint>)> {
     let mut selected = Vec::new();
     let mut ticket = None;
     for endpoint in configured {
@@ -48,9 +56,17 @@ pub fn issue_ticket(key: &[u8], sid: &str, device: &str, peer: &str, probe: &str
         let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
         mac.update(CONTEXT);
         mac.update(&raw);
-        let candidate = format!("p1.{}.{}", URL_SAFE_NO_PAD.encode(&raw), URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()));
+        let candidate = format!(
+            "p1.{}.{}",
+            URL_SAFE_NO_PAD.encode(&raw),
+            URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+        );
         // STUN 头、USERNAME 的四字节对齐和 FINGERPRINT 均计入单包预算。
-        if 32 + candidate.len().next_multiple_of(4) <= 576 { ticket = Some(candidate); } else { selected.pop(); }
+        if 32 + candidate.len().next_multiple_of(4) <= 576 {
+            ticket = Some(candidate);
+        } else {
+            selected.pop();
+        }
     }
     ticket.map(|value| (value, selected))
 }

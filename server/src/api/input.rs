@@ -147,7 +147,10 @@ pub fn device_code<'a>(value: &'a Value, key: &str) -> ApiResult<&'a str> {
     Ok(text)
 }
 pub fn username(value: &Value) -> ApiResult<&str> {
-    let text = string(value, "username")?;
+    username_field(value, "username")
+}
+pub fn username_field<'a>(value: &'a Value, key: &str) -> ApiResult<&'a str> {
+    let text = string(value, key)?;
     if !(3..=32).contains(&text.len())
         || !text
             .bytes()

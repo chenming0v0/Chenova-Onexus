@@ -6,5 +6,4 @@ CREATE TABLE assist_codes (
     expires_at INTEGER NOT NULL
 );
 ALTER TABLE sessions ADD COLUMN assist_challenge_id TEXT;
-UPDATE devices SET pairing_hash=NULL;
-PRAGMA user_version=7;
+PRAGMA user_version=8;

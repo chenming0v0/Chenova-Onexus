@@ -15,6 +15,7 @@ CREATE TABLE sponsored_routes (
     sponsor_nonce TEXT NOT NULL,
     guest_nonce TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
     UNIQUE(sponsor,session_id)
 );
-PRAGMA user_version=8;
+PRAGMA user_version=9;

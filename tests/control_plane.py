@@ -36,7 +36,7 @@ def check(h):
     h.request("PUT", f"/v0/devices/{target['id']}/lease", {"accepting_sessions": True, "listen_window_seconds": 120}, target["token"], status=429)
     h.clear_rates()
     assert h.lease(target)["listening_until"] == lease["listening_until"], "续租不得延长监听窗口"
-    h.request("POST", "/v0/sessions", {"target_account": "account_b", "verification_code": other["code"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}, source["token"], status=401, code="INVALID_CREDENTIALS", idem=uuid.uuid4().hex)
+    h.request("POST", "/v0/sessions", {"target_username": "account_b", "target_device_code": other["code"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}, source["token"], status=401, code="INVALID_CREDENTIALS", idem=uuid.uuid4().hex)
     pending = h.session(source, target)
     sid = pending["session_id"]
     assert pending["state"] == "accepted" and "admission" in pending
@@ -105,7 +105,7 @@ def check(h):
     h.clear_rates()
     h.lease(other)
     invite = h.request("POST", f"/v0/devices/{other['id']}/assist_code", {}, other["token"])
-    body = {"target_account": "account_b", "verification_code": invite["verification_code"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}
+    body = {"target_username": "account_b", "target_device_code": invite["verification_code"], "wire_version": "ornova/0.2", "requested_grant": "media_session"}
     key = uuid.uuid4().hex
     cross = h.request("POST", "/v0/sessions", body, restored["token"], status=201, idem=key)
     assert cross["assist_challenge_id"] == invite["challenge_id"]
@@ -127,6 +127,8 @@ def check(h):
     h.request("POST", f"/v0/sessions/{cross['session_id']}/punch_grants",
               {"probe_public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
               restored["token"], status=503, code="PUNCH_UNAVAILABLE")
+    from sponsored_routes import check as check_sponsored
+    check_sponsored(h, restored, other, "account_b")
     expected = {op["operationId"] for methods in h.spec["paths"].values()
                 for method, op in methods.items() if method in ("get", "post", "put", "patch", "delete")
                 and ("rust_server" in op["x-implementations"] or op["operationId"] == "issue_punch_grant")}

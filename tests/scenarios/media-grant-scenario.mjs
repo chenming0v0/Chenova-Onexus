@@ -29,7 +29,7 @@ export async function mediaGrantScenario(call,fixture) {
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     if(!previous)await post("/v0/devices",owner,{...input,proof:Buffer.alloc(64).toString("base64url")},403);
     const registered=await post("/v0/devices",owner,{...input,proof},previous?200:201);
-    const d={id:device_id,code:registered.device.device_code,token:registered.device_token,keys,owner};devices.push(d);return d;
+    const d={id:device_id,code:registered.device.verification_code,token:registered.device_token,keys,owner};devices.push(d);return d;
   }
   const clean=(s,grant,state)=>{
     assert.equal(s.requested_grant,grant);assert.equal(s.state,state);
@@ -53,7 +53,7 @@ export async function mediaGrantScenario(call,fixture) {
     }
     const missing={...input};delete missing.requested_grant;
     await post("/v0/sessions",source,missing,400);
-    await post("/v0/sessions",foreign,{target_account:owner.username,verification_code:target.code,wire_version:"ornova/0.2",requested_grant:"media_session"},401);
+    await post("/v0/sessions",foreign,{target_username:owner.username,target_device_code:target.code,wire_version:"ornova/0.2",requested_grant:"media_session"},401);
     await fixture("rates");
     const createKey=id(),media=await create("media_session",createKey),mediaPath=path(media);
     clean(media,"media_session","accepted");assert.ok(media.admission);

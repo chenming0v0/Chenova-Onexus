@@ -37,7 +37,7 @@ export async function mediaLeaseScenario(call,fixture) {
     const challenge=await post("/v0/device_challenges",owner,{device_id,identity_key},201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const value=await post("/v0/devices",owner,{device_id,identity_key,challenge_id:challenge.challenge_id,proof,display_name:"媒体续租云端验收",platform:"windows"},previous?200:201);
-    return {id:device_id,code:value.device.device_code,token:value.device_token,keys};
+    return {id:device_id,code:value.device.verification_code,token:value.device_token,keys};
   }
   await fixture("rates");
   const owner=await account(),outsider=await account();

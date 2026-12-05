@@ -81,26 +81,75 @@ pub async fn create(
     input::fields(
         body,
         &["wire_version", "requested_grant"],
-        &["target_device_id", "target_account", "verification_code", "route_kind", "route_audience", "route_client_key"],
+        &[
+            "target_device_id",
+            "target_username",
+            "target_device_code",
+            "route_kind",
+            "route_audience",
+            "route_client_key",
+        ],
     )?;
     let by_id = body.get("target_device_id").is_some();
-    if by_id == body.get("target_account").is_some() || by_id == body.get("verification_code").is_some() { return Err(ApiError::invalid()); }
-    let route_kind=if body.get("route_kind").is_some(){ if by_id{return Err(ApiError::invalid());} Some(input::choice(body,"route_kind", &["sponsored","tailcat"])?)}else{None};
-    let audience=body.get("route_audience").map(|_|input::string(body,"route_audience")).transpose()?;
-    let client_key=body.get("route_client_key").map(|_|input::string(body,"route_client_key")).transpose()?;
-    if (route_kind==Some("sponsored"))!=audience.is_some() || (route_kind==Some("tailcat"))!=client_key.is_some() {return Err(ApiError::invalid());}
-    if let Some(aud)=audience {input::identifier(aud,32)?;}
-    if let Some(key)=client_key {input::identifier(key.strip_prefix("nodekey:").ok_or_else(ApiError::invalid)?,64)?;}
-    if let Some(previous) = retry(db,p,"POST /v0/sessions",key,body,now).await? { return Ok(previous); }
-    let (target_row, challenge) = if by_id {
-        let id = input::string(body,"target_device_id")?;
-        input::identifier(id,64)?;
-        let target = sqlx::query("SELECT * FROM devices WHERE device_id=? AND account_id=? AND revoked=0").bind(id).bind(&p.account).fetch_optional(&mut *db).await?.ok_or_else(ApiError::missing)?;
-        (target,None)
+    if by_id == body.get("target_username").is_some()
+        || by_id == body.get("target_device_code").is_some()
+    {
+        return Err(ApiError::invalid());
+    }
+    let route_kind = if body.get("route_kind").is_some() {
+        if by_id {
+            return Err(ApiError::invalid());
+        }
+        Some(input::choice(
+            body,
+            "route_kind",
+            &["sponsored", "tailcat"],
+        )?)
     } else {
-        if input::string(body,"requested_grant")? != "media_session" { return Err(ApiError::invalid()); }
-        let (target,challenge) = super::assist::redeem(db,body,now).await?;
-        (target,Some(challenge))
+        None
+    };
+    let audience = body
+        .get("route_audience")
+        .map(|_| input::string(body, "route_audience"))
+        .transpose()?;
+    let client_key = body
+        .get("route_client_key")
+        .map(|_| input::string(body, "route_client_key"))
+        .transpose()?;
+    if (route_kind == Some("sponsored")) != audience.is_some()
+        || (route_kind == Some("tailcat")) != client_key.is_some()
+    {
+        return Err(ApiError::invalid());
+    }
+    if let Some(aud) = audience {
+        input::identifier(aud, 32)?;
+    }
+    if let Some(key) = client_key {
+        input::identifier(
+            key.strip_prefix("nodekey:").ok_or_else(ApiError::invalid)?,
+            64,
+        )?;
+    }
+    if let Some(previous) = retry(db, p, "POST /v0/sessions", key, body, now).await? {
+        return Ok(previous);
+    }
+    let (target_row, challenge) = if by_id {
+        let id = input::string(body, "target_device_id")?;
+        input::identifier(id, 64)?;
+        let target =
+            sqlx::query("SELECT * FROM devices WHERE device_id=? AND account_id=? AND revoked=0")
+                .bind(id)
+                .bind(&p.account)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or_else(ApiError::missing)?;
+        (target, None)
+    } else {
+        if input::string(body, "requested_grant")? != "media_session" {
+            return Err(ApiError::invalid());
+        }
+        let (target, challenge) = super::assist::redeem(db, body, now).await?;
+        (target, Some(challenge))
     };
     let target: String = target_row.get("device_id");
     let target_ref = target.as_str();
@@ -149,8 +198,8 @@ pub async fn create(
         }
     }
     let id = crypto::id()?;
-    sqlx::query("INSERT INTO sessions(session_id,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at,context_id,admission_secret,admission_expires_at,assist_challenge_id,route_kind,route_audience,route_client_key) VALUES (?,?,?,?,?,'accepted',1,?,?,?,?,?,?,?,?,?)")
-        .bind(&id).bind(&p.account).bind(device).bind(&target).bind(grant).bind(now).bind(now+120).bind(context).bind(admission).bind(now+60).bind(challenge).bind(route_kind).bind(audience).bind(client_key).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO sessions(session_id,assisted,account_id,initiator,target,requested_grant,state,revision,created_at,expires_at,context_id,admission_secret,admission_expires_at,assist_challenge_id,route_kind,route_audience,route_client_key) VALUES (?,?,?,?,?,?,'accepted',1,?,?,?,?,?,?,?,?,?)")
+        .bind(&id).bind(challenge.is_some()).bind(&p.account).bind(device).bind(&target).bind(grant).bind(now).bind(now+120).bind(context).bind(admission).bind(now+60).bind(challenge).bind(route_kind).bind(audience).bind(client_key).execute(&mut *db).await?;
     super::media_lease::initialize(db, &id, grant, now).await?;
     sqlx::query("UPDATE devices SET polling_until=max(polling_until,?) WHERE device_id IN(?,?)")
         .bind(now + 120)
@@ -351,3 +400,7 @@ pub async fn publish(
     store::event(db, &peer, id, revision, "candidates_updated", now).await?;
     Ok(json!({"session_id":id,"candidate_generation":generation,"session_revision":revision}))
 }
+
+#[cfg(test)]
+#[path = "session_authorization_tests.rs"]
+mod authorization_tests;
