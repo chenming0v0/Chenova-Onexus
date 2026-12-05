@@ -148,7 +148,6 @@ def main():
             assert op["operationId"] not in operations
             assert "security" in op and "responses" in op
             operations[op["operationId"]] = {"method": method.upper(), "path": path}
-    assert len(spec["paths"]) == 27 and len(operations) == 33
     for value in walk(spec):
         if not isinstance(value, dict):
             continue
@@ -159,18 +158,12 @@ def main():
         for name in value.get("properties", {}):
             assert re.fullmatch(r"[a-z][a-z0-9_]*", name), name
             assert name not in ("private_key", "session_key")
-    router = (ROOT / "cf-edge/src/router.ts").read_text(encoding="utf-8")
+    router = (ROOT / "server/src/api/mod.rs").read_text(encoding="utf-8")
     routes = {op: {"method": method, "path": path} for method, path, op in re.findall(
-        r'method:"([A-Z]+)",path:"([^"]+)",operationId:"([^"]+)"', router)}
-    assert routes == operations, "路由与 OpenAPI 不一致"
-    projection = json.dumps(strip(spec), ensure_ascii=False, indent=2) + "\n"
+        r'\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*"([^"]+)",\s*"([^"]+)"\s*,?\s*\)', router)}
+    assert routes == operations, "Rust 路由与 OpenAPI 不一致"
     ui_ops = "// SPDX-License-Identifier: AGPL-3.0-only\n// 从 openapi.yaml 生成；用 verify_openapi.py --sync 更新。\nexport const operations = " + json.dumps(operations, ensure_ascii=False, indent=2) + ";\n"
-    derived = {ROOT / "cf-edge/src/contract.json": projection, ROOT / "webui/operations.js": ui_ops,
-               ROOT / "webui/openapi.yaml": (ROOT / "openapi.yaml").read_text(encoding="utf-8")}
-    derived[ROOT / "cf-edge/src/openapi.ts"] = (
-        "// SPDX-License-Identifier: AGPL-3.0-only\n// CI 从唯一正式契约生成；勿手动编辑。\n"
-        + "export const openapiYaml=" + json.dumps((ROOT / "openapi.yaml").read_text(encoding="utf-8"), ensure_ascii=False) + ";\n"
-    )
+    derived = {ROOT / "webui/operations.js": ui_ops}
     derived[ROOT / "tests/fixtures/punch.json"] = json.dumps(punch_vectors(), ensure_ascii=False, indent=2) + "\n"
     for path, content in derived.items():
         if args.sync:

@@ -42,7 +42,7 @@ async def check(h, server):
     def create(grant="media_session"):
         h.clear_rates()
         h.lease(target)
-        value = h.request("POST", "/v0/sessions", {"target_device_code": target["code"], "pairing_password": target["pairing_password"], "wire_version": "ornova/0.2", "requested_grant": grant}, source["token"], status=201, idem=uuid.uuid4().hex)
+        value = h.request("POST", "/v0/sessions", {"target_device_id": target["id"], "wire_version": "ornova/0.2", "requested_grant": grant}, source["token"], status=201, idem=uuid.uuid4().hex)
         return f"/v0/sessions/{value['session_id']}"
 
     def issue(path, device, status=200):

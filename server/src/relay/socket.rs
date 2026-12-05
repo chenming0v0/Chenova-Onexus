@@ -205,6 +205,7 @@ impl RelayAddressGenerator for Generator {
             socket.local_addr()?.port(),
         );
         let conn = RelaySocket {
+            runtime:Arc::downgrade(&runtime),
             socket: Mutex::new(Some(Arc::new(socket))),
             grant: grant.clone(),
             slot: Mutex::new(Some(slot)),
@@ -228,6 +229,7 @@ impl RelayAddressGenerator for Generator {
     }
 }
 struct RelaySocket {
+    runtime:Weak<Runtime>,
     socket: Mutex<Option<Arc<UdpSocket>>>,
     grant: Arc<Grant>,
     slot: Mutex<Option<Slot>>,
@@ -242,6 +244,11 @@ impl RelaySocket {
         self.socket.lock().unwrap().clone().ok_or_else(closed)
     }
     fn peer(&self, addr: SocketAddr) -> bool {
+        if let Some(route)=self.grant.sponsored.as_ref(){
+            let Some(runtime)=self.runtime.upgrade() else {return false;};
+            if addr.ip()!=IpAddr::V4(self.public_ip) {return false;}
+            return runtime.entries.lock().unwrap().values().any(|peer|peer.sponsored.as_ref()==Some(route) && peer.device!=self.grant.device && peer.live() && peer.sockets.lock().unwrap().iter().filter_map(Weak::upgrade).any(|s|s.local_addr().ok()==Some(addr)));
+        }
         policy::public_peer(addr.ip())
             && addr.port() != 0
             && (addr.ip() != IpAddr::V4(self.public_ip)

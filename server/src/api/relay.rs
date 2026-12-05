@@ -30,9 +30,8 @@ pub async fn credentials(
         return Err(ApiError::conflict());
     }
     let runtime = runtime.ok_or_else(|| ApiError::new(422, "RELAY_UNAVAILABLE"))?;
-    let expiry: Option<i64> = sqlx::query_scalar("SELECT min(ta.expires_at,tb.expires_at) FROM tokens ta JOIN tokens tb ON tb.account_id=ta.account_id WHERE ta.device_id=? AND tb.device_id=? AND ta.account_id=?")
-        .bind(row.get::<String,_>("initiator")).bind(row.get::<String,_>("target"))
-        .bind(&p.account).fetch_optional(&mut *db).await?;
+    let expiry: Option<i64> = sqlx::query_scalar("SELECT min(ta.expires_at,tb.expires_at) FROM devices a JOIN tokens ta ON ta.device_id=a.device_id AND ta.account_id=a.account_id JOIN devices b ON b.device_id=? JOIN tokens tb ON tb.device_id=b.device_id AND tb.account_id=b.account_id JOIN accounts ab ON ab.account_id=b.account_id AND ab.active=1 JOIN accounts aa ON aa.account_id=a.account_id AND aa.active=1 WHERE a.device_id=? AND a.revoked=0 AND b.revoked=0")
+        .bind(row.get::<String,_>("target")).bind(row.get::<String,_>("initiator")).fetch_optional(&mut *db).await?;
     let expiry = expiry
         .filter(|t| *t > now)
         .ok_or_else(ApiError::conflict)?

@@ -8,7 +8,7 @@ mod tests;
 mod ticket;
 
 pub use config::{Endpoint, validate as validate_config};
-pub use ticket::secret;
+pub use ticket::{issue_ticket, secret};
 
 use crate::DeployResult;
 use std::{

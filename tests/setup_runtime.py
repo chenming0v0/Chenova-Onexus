@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""GitHub托管Linux：真实PTY向导、密码不回显、初始化重试与可搬迁CF配置。"""
+"""GitHub托管Linux：真实PTY向导、密码不回显与初始化重试。"""
 import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -60,7 +59,6 @@ def check(binary, root, temp):
     data = temp / "wizard"
     secret = "Tui-secret-" + uuid.uuid4().hex
     child, output = terminal(binary)
-    choose(child, "部署方式")
     answer(child, "私有状态目录", str(data))
     answer(child, "服务器HTTPS地址", f"https://127.0.0.1:{port()}")
     answer(child, "TURN公网IPv4", "11.76.0.1")
@@ -78,7 +76,6 @@ def check(binary, root, temp):
     cert = (data / "tls-cert.pem").read_bytes()
 
     child, output = terminal(binary)
-    choose(child, "部署方式")
     answer(child, "私有状态目录", str(data))
     child.expect_exact("发现已有配置")
     choose(child, "下一步", 4)
@@ -92,26 +89,6 @@ def check(binary, root, temp):
     assert list(data.glob("config.json.backup-*"))
     command(binary, "check", "--config", data / "config.json")
 
-    plan = temp / "cf-plan"
-    child, output = terminal(binary)
-    choose(child, "部署方式", 1)
-    answer(child, "CF项目名")
-    choose(child, "当前阶段", 1)
-    answer(child, "CF源码包cf-edge目录", str(root / "cf-edge"))
-    answer(child, "实际Worker HTTPS域名", "https://worker.example.com")
-    answer(child, "实际Pages HTTPS origin", "https://onexus.pages.dev")
-    answer(child, "D1 database_id", str(uuid.uuid4()))
-    answer(child, "KV namespace id", uuid.uuid4().hex)
-    answer(child, "输出私有配置目录", str(plan))
-    finish(child)
-    moved = temp / "moved-cf-plan"
-    shutil.move(plan, moved)
-    config = json.loads((moved / "wrangler.json").read_text())
-    assert not Path(config["main"]).is_absolute() and (moved / config["main"]).is_file()
-    assert (moved / config["env"]["control2"]["d1_databases"][0]["migrations_dir"]).is_dir()
-    assert (moved / "webui/_headers").is_file()
-    assert str(temp) not in (moved / "deploy.sh").read_text()
-    command("bash", "-n", moved / "deploy.sh")
 
 
 def main():
@@ -121,7 +98,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="onexus-setup-") as temp:
         check(Path(sys.argv[1]).resolve() / "onexus-setup", root, Path(temp))
     (root / "dist").mkdir(exist_ok=True)
-    (root / "dist/setup-verification.json").write_text(json.dumps({"result":"passed","real_pty":True,"secret_echo":False,"initialization_retry":True,"existing_config_edit":True,"cf_bundle_relocation":True}) + "\n")
+    (root / "dist/setup-verification.json").write_text(json.dumps({"result":"passed","real_pty":True,"secret_echo":False,"initialization_retry":True,"existing_config_edit":True}) + "\n")
 
 
 if __name__ == "__main__":

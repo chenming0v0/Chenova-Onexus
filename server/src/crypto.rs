@@ -71,24 +71,6 @@ pub fn device_code() -> ApiResult<String> {
         .map(|b| ALPHABET[(b & 31) as usize] as char)
         .collect())
 }
-pub fn pairing_password() -> ApiResult<String> {
-    const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
-    const SPECIAL: &[u8] = b"!#$%&()*+,-./:;<=>?@[]^_{|}~";
-    const ALL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+,-./:;<=>?@[]^_{|}~";
-    let choose = |set: &[u8]| -> ApiResult<char> {
-        Ok(set[(random::<1>()?[0] as usize) % set.len()] as char)
-    };
-    let mut chars = vec![choose(UPPER)?, choose(LOWER)?, choose(SPECIAL)?];
-    for _ in 0..9 {
-        chars.push(choose(ALL)?);
-    }
-    let order = random::<12>()?;
-    for i in (1..chars.len()).rev() {
-        chars.swap(i, order[i] as usize % (i + 1));
-    }
-    Ok(chars.into_iter().collect())
-}
 pub fn device_id(key: &[u8; 32]) -> String {
     digest(&[b"ornova/device/v0\0".as_slice(), key].concat())
 }
@@ -161,7 +143,7 @@ pub async fn check_password(password: String, hash: String) -> ApiResult<bool> {
 }
 
 #[cfg(test)]
-mod pairing_tests {
+mod device_code_tests {
     #[test]
     fn generated_credentials_match_contract() {
         for _ in 0..64 {
@@ -171,11 +153,6 @@ mod pairing_tests {
                 code.bytes()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             );
-            let password = super::pairing_password().unwrap();
-            assert_eq!(password.len(), 12);
-            assert!(password.bytes().any(|c| c.is_ascii_uppercase()));
-            assert!(password.bytes().any(|c| c.is_ascii_lowercase()));
-            assert!(password.bytes().any(|c| c.is_ascii_punctuation()));
         }
     }
 }

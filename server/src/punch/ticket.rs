@@ -5,7 +5,7 @@ use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use sha2::Sha256;
 
-// 与 cf-edge 的 PUNCH_TICKET_SECRET 共用；签名输入是固定的上下文加原始 payload 字节。
+// 签发端与独立 UDP 监听器共享打洞密钥，签名包含固定上下文与原始载荷。
 const CONTEXT: &[u8] = b"onexus/punch/v1\0";
 
 #[derive(Deserialize)]
@@ -36,6 +36,23 @@ pub fn secret(text: &str) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes)
+}
+
+pub fn issue_ticket(key: &[u8], sid: &str, device: &str, peer: &str, probe: &str, expires: i64, configured: &[Endpoint]) -> Option<(String, Vec<Endpoint>)> {
+    let mut selected = Vec::new();
+    let mut ticket = None;
+    for endpoint in configured {
+        selected.push(endpoint.clone());
+        let msg = serde_json::json!({"v":1,"sid":sid,"dev":device,"peer":peer,"probe":probe,"exp":expires,"eps":selected});
+        let raw = serde_json::to_vec(&msg).ok()?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
+        mac.update(CONTEXT);
+        mac.update(&raw);
+        let candidate = format!("p1.{}.{}", URL_SAFE_NO_PAD.encode(&raw), URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()));
+        // STUN 头、USERNAME 的四字节对齐和 FINGERPRINT 均计入单包预算。
+        if 32 + candidate.len().next_multiple_of(4) <= 576 { ticket = Some(candidate); } else { selected.pop(); }
+    }
+    ticket.map(|value| (value, selected))
 }
 
 // 验签只覆盖票据携带的原始 payload 字节，不做 JSON 重排，因此与签发端逐字节一致。

@@ -50,7 +50,6 @@ jobs:
           path: Cargo.lock
           if-no-files-found: error
   build:
-    needs: lockfile
     strategy:
       fail-fast: false
       matrix:
@@ -66,35 +65,43 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: onexus-Cargo-lock
-          path: .
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
-      - name: Prepare shared contract validators
-        run: |
-          npm install --global npm@11.19.1
-          cd cf-edge
-          npm ci
-          npm run contract:compile
       - name: Install toolchain and verification dependencies
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          python -m pip install -r tests/requirements.txt
+          python scripts/fetch_openapi.py
+      - name: 构建 Rust 可执行文件
+        run: cargo +1.100.1 build --locked --release --workspace
+      - name: Package executables and corresponding source
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-${{ matrix.target }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Upload release assets from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-release-${{ matrix.target }}
+          path: dist/release-upload/
+          if-no-files-found: error
       - name: Check source and contract
         run: |
+          python -m pip install -r tests/requirements.txt
           cargo +1.100.1 fmt --all -- --check
           python scripts/verify_server.py --static
-      - name: Test and build
+      - name: Test Rust
         run: |
           cargo +1.100.1 test --locked --workspace
           cargo +1.100.1 clippy --locked --workspace --all-targets
-          cargo +1.100.1 build --locked --release --workspace
       - name: Verify real HTTPS and UDP behavior
         env:
           CI: 'true'
@@ -116,19 +123,3 @@ jobs:
             ip address add 11.76.0.1/32 dev lo
             ONEXUS_ISOLATED_NET=1 "$1" -B tests/relay_runtime.py target/release
           ' bash "$(command -v python)"
-      - name: Package executables and corresponding source
-        env:
-          CI: 'true'
-        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Chenova-Onexus-${{ matrix.target }}
-          path: dist/
-          include-hidden-files: true
-          if-no-files-found: error
-      - name: Upload release assets from this run
-        uses: actions/upload-artifact@v4
-        with:
-          name: Chenova-Onexus-release-${{ matrix.target }}
-          path: dist/release-upload/
-          if-no-files-found: error
