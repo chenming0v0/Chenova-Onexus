@@ -9,7 +9,7 @@ beforeEach(clearRates);
 it("共享中继配置合同及CF明确不代理媒体",async()=>{
   await relayScenario(api);
   const {a,source,target}=await pair();
-  const s=(await api("POST","/v0/sessions",source.token,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"media_session"},objectId())).value;
+  const s=(await api("POST","/v0/sessions",source.token,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"media_session"},objectId())).value;
   const path=`/v0/sessions/${s.session_id}`;
   expect((await api("PUT",path+"/relay",a.token,{expected_grant:"media_session"})).status).toBe(403);
   expect((await api("PUT",path+"/relay",source.token,{expected_grant:"media_session"})).status).toBe(422);

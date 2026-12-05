@@ -25,6 +25,9 @@ pub async fn snapshot(db: &mut SqliteConnection, row: &SqliteRow, now: i64) -> A
     let id: String = row.get("session_id");
     let state: String = row.get("state");
     let mut value = json!({"session_id":id,"wire_version":"ornova/0.2","requested_grant":row.get::<String,_>("requested_grant"),"state":state,"revision":row.get::<i64,_>("revision"),"created_at":row.get::<i64,_>("created_at"),"expires_at":row.get::<i64,_>("expires_at")});
+    if row.get::<bool, _>("assisted") {
+        value["authorization_method"] = json!("account_device_code");
+    }
     for role in ["initiator", "target"] {
         let device: String = row.get(role);
         let public: String = sqlx::query_scalar("SELECT public_key FROM devices WHERE device_id=?")

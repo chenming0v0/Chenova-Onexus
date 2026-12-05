@@ -14,3 +14,7 @@ dist/
 *.sqlite3-wal
 __pycache__/
 *.sqlite3.lock
+
+# 构建时从超仓获取正式契约
+/openapi.yaml
+/webui/openapi.yaml

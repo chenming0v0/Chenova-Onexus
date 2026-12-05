@@ -21,6 +21,26 @@
   ],
   "x-contract-stage": "implemented",
   "x-release-policy": "运行验收与打包由 CI 完成；发布须以两套实现的实际 CI 记录为依据。",
+  "x-local-media-observation": {
+    "display": "可选 DisplayInfo，包含当前共享屏幕名称、像素尺寸、系统缩放和虚拟屏标记。",
+    "reception": "可选 ClientReceptionStatistics，包含视频尺寸、累计视频字节、单调采样时间、媒体控制通道 RTT 和视频 RTP 丢包率。",
+    "sampling": "码率由字节与采样时间增量计算；视频 RTP 丢包在当前流内保留 1024 包乱序窗口后结算，包含 FEC 包；重新配置流时清空旧采样。"
+  },
+  "x-local-tailnet-diagnostics": {
+    "fields": [
+      "end_reason",
+      "heartbeat_sent",
+      "heartbeat_received",
+      "heartbeat_acknowledged",
+      "last_heartbeat_age_ms",
+      "ack_age_ms",
+      "identity_age_ms",
+      "identity_timeouts"
+    ],
+    "timing": "时间差使用单调时钟，单位毫秒；终态固定在结束时。正常诊断每五秒采样，错误和终态立即记录。",
+    "identity_retry": "已激活会话的身份快照查询超时可在上次成功复核起三秒内重试；失败不续期，明确身份变更立即撤销。",
+    "logs": "远控事件存入 remote-session.log，系统事件存入 events.log；导出完整 ZIP 时携带 README.txt 说明。"
+  },
   "x-transport-policy": {
     "https_required": true,
     "tls_fingerprint": "sha256_leaf_certificate_der_hex",
@@ -2857,13 +2877,6 @@
         "minLength": 10,
         "maxLength": 10
       },
-      "PairingPassword": {
-        "type": "string",
-        "format": "password",
-        "minLength": 12,
-        "maxLength": 128,
-        "pattern": "^(?=[\\s\\S]*[A-Z])(?=[\\s\\S]*[a-z])(?=[\\s\\S]*[\\x21-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E])[\\s\\S]*$"
-      },
       "DisplayName": {
         "type": "string",
         "minLength": 1,
@@ -3278,7 +3291,7 @@
         "additionalProperties": false,
         "required": [
           "device_id",
-          "device_code",
+          "verification_code",
           "display_name",
           "platform",
           "identity_key",
@@ -3291,7 +3304,7 @@
           "device_id": {
             "$ref": "#/components/schemas/DeviceId"
           },
-          "device_code": {
+          "verification_code": {
             "$ref": "#/components/schemas/DeviceCode"
           },
           "display_name": {
@@ -3327,7 +3340,6 @@
         "required": [
           "device",
           "device_token",
-          "pairing_password",
           "expires_at"
         ],
         "properties": {
@@ -3337,9 +3349,6 @@
           "device_token": {
             "type": "string",
             "pattern": "^d1_[A-Za-z0-9_-]{43}$"
-          },
-          "pairing_password": {
-            "$ref": "#/components/schemas/PairingPassword"
           },
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
@@ -3355,9 +3364,6 @@
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
-          },
-          "pairing_password": {
-            "$ref": "#/components/schemas/PairingPassword"
           }
         }
       },
@@ -3444,8 +3450,8 @@
           "target_device_code": {
             "$ref": "#/components/schemas/DeviceCode"
           },
-          "pairing_password": {
-            "$ref": "#/components/schemas/PairingPassword"
+          "target_username": {
+            "$ref": "#/components/schemas/Username"
           },
           "wire_version": {
             "$ref": "#/components/schemas/WireVersion"
@@ -3453,7 +3459,39 @@
           "requested_grant": {
             "$ref": "#/components/schemas/SessionGrant"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "target_device_id"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "target_username"
+                  ]
+                },
+                {
+                  "required": [
+                    "target_device_code"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "target_username",
+              "target_device_code"
+            ],
+            "not": {
+              "required": [
+                "target_device_id"
+              ]
+            }
+          }
+        ]
       },
       "SessionPeer": {
         "type": "object",
@@ -3656,6 +3694,12 @@
           },
           "wire_version": {
             "$ref": "#/components/schemas/WireVersion"
+          },
+          "authorization_method": {
+            "type": "string",
+            "enum": [
+              "account_device_code"
+            ]
           },
           "requested_grant": {
             "$ref": "#/components/schemas/SessionGrant"

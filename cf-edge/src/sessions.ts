@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { b64, random, objectId, checkPassword } from "./crypto";
+import { b64, random, objectId } from "./crypto";
 import { sql, guard, batch, live, read } from "./db";
 import { body, pageSize } from "./validation";
 import { fail, json } from "./errors";
@@ -10,35 +10,30 @@ import { MEDIA_LEASE_SECONDS,MEDIA_MAX_SECONDS } from "./media-lease";
 import { sessionCapacity } from "./session-capacity";
 import type { Context, DeviceRow, SessionRow, SessionGrant } from "./types";
 export async function createSession(c:Context) {
-  const input=await body<{target_device_id?:string;target_device_code?:string;pairing_password?:string;wire_version:string;requested_grant:SessionGrant}>(c.request,"SessionCreateRequest");
+  const input=await body<{target_device_id?:string;target_device_code?:string;target_username?:string;wire_version:string;requested_grant:SessionGrant}>(c.request,"SessionCreateRequest");
   await rate(c,`create-session:${c.principal!.device_id}`,10,60);
   const self=c.principal!.device_id!,id=objectId(),byId=!!input.target_device_id,byCode=!!input.target_device_code;
-  if(byId===byCode)fail(400,"INVALID_REQUEST");
-  const visible=await read<DeviceRow>(c,byId
-    ?sql(c.env,"SELECT * FROM devices WHERE device_id=? AND account_id=? AND revoked_at IS NULL",input.target_device_id!,c.principal!.account_id)
-    :sql(c.env,"SELECT * FROM devices WHERE device_code=? AND revoked_at IS NULL",input.target_device_code!));
-  const targetRow=visible[0];
-  if(byId&&!targetRow)fail(404,"NOT_FOUND");
-  if(!targetRow){await checkPassword(input.pairing_password||"",b64(new Uint8Array(16)),b64(new Uint8Array(32)));fail(401,"INVALID_CREDENTIALS","设备码或配对码错误。");}
-  const needsPairing=targetRow.account_id!==c.principal!.account_id;
-  if(needsPairing){
-    const verified=await checkPassword(input.pairing_password||"",targetRow.pairing_salt||b64(new Uint8Array(16)),targetRow.pairing_hash||b64(new Uint8Array(32)));
-    if(!targetRow.pairing_hash||!verified)fail(401,"INVALID_CREDENTIALS","设备码或配对码错误。");
-  }
+  if(byId===byCode || byCode!==!!input.target_username)fail(400,"INVALID_REQUEST");
+  const owner=c.principal!.account_id;
+  const rows=await read<DeviceRow>(c,byId
+    ?sql(c.env,"SELECT * FROM devices WHERE device_id=? AND account_id=? AND revoked_at IS NULL",input.target_device_id!,owner)
+    :sql(c.env,"SELECT d.* FROM devices d JOIN accounts a ON a.account_id=d.account_id WHERE a.username=? AND a.state='active' AND d.verification_code=? AND d.revoked_at IS NULL",input.target_username!,input.target_device_code!));
+  const targetRow=rows[0];
+  if(!targetRow){if(byId)fail(404,"NOT_FOUND");fail(401,"INVALID_CREDENTIALS","账号或设备验证码错误。");}
   const target=targetRow.device_id;
   if(self===target)fail(400,"INVALID_REQUEST","目标必须是另一台设备。");
   const context=objectId(),admission=b64(random(32));
-  const authorization=needsPairing
-    ?guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND device_code=? AND pairing_hash=? AND account_id=?)",target,input.target_device_code!,targetRow.pairing_hash!,targetRow.account_id)
-    :guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND account_id=?)",target,targetRow.account_id);
+  const authorization=byCode
+    ?guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM devices d JOIN accounts a ON a.account_id=d.account_id WHERE d.device_id=? AND a.username=? AND a.state='active' AND d.verification_code=?)",target,input.target_username!,input.target_device_code!)
+    :guard(c.env,"STATE_CONFLICT","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND account_id=?)",target,owner);
   const result=await idempotent(c,input,id,async()=>[
     authorization,
     guard(c.env,"DEVICE_OFFLINE","EXISTS(SELECT 1 FROM devices WHERE device_id=? AND revoked_at IS NULL AND lease_expires_at>? AND listening_until>?)",target,c.now,c.now),
     ...sessionCapacity(c,target),
     ...[self,target].map(d=>guard(c.env,"QUOTA_EXCEEDED","(SELECT COUNT(*) FROM sessions WHERE (initiator_id=? OR target_id=?) AND state='pending' AND expires_at>?)<10",d,d,c.now)),
-    sql(c.env,`INSERT INTO sessions(session_id,account_id,initiator_id,target_id,initiator_key,initiator_fingerprint,target_key,target_fingerprint,requested_grant,state,revision,created_at,updated_at,expires_at,context_id,admission_secret,admission_expires_at,coordination_expires_at,media_lease_max_expires_at,initiator_lease_expires_at,target_lease_expires_at)
-      SELECT ?,a.account_id,a.device_id,b.device_id,a.public_key,a.fingerprint,b.public_key,b.fingerprint,?,'accepted',1,?,?,?,?,?,?,?,?,?,?
-      FROM devices a,devices b WHERE a.device_id=? AND b.device_id=? AND a.account_id=?`,id,input.requested_grant,c.now,c.now,c.now+120,context,admission,c.now+60,c.now+120,input.requested_grant==="media_session"?c.now+MEDIA_MAX_SECONDS:null,input.requested_grant==="media_session"?c.now+MEDIA_LEASE_SECONDS:null,input.requested_grant==="media_session"?c.now+MEDIA_LEASE_SECONDS:null,self,target,c.principal!.account_id),
+    sql(c.env,`INSERT INTO sessions(session_id,assisted,account_id,initiator_id,target_id,initiator_key,initiator_fingerprint,target_key,target_fingerprint,requested_grant,state,revision,created_at,updated_at,expires_at,context_id,admission_secret,admission_expires_at,coordination_expires_at,media_lease_max_expires_at,initiator_lease_expires_at,target_lease_expires_at)
+      SELECT ?,?,a.account_id,a.device_id,b.device_id,a.public_key,a.fingerprint,b.public_key,b.fingerprint,?,'accepted',1,?,?,?,?,?,?,?,?,?,?
+      FROM devices a,devices b WHERE a.device_id=? AND b.device_id=? AND a.account_id=?`,id,+byCode,input.requested_grant,c.now,c.now,c.now+120,context,admission,c.now+60,c.now+120,input.requested_grant==="media_session"?c.now+MEDIA_MAX_SECONDS:null,input.requested_grant==="media_session"?c.now+MEDIA_LEASE_SECONDS:null,input.requested_grant==="media_session"?c.now+MEDIA_LEASE_SECONDS:null,self,target,c.principal!.account_id),
     sql(c.env,"UPDATE devices SET polling_until=MAX(polling_until,?) WHERE device_id IN(?,?)",c.now+120,self,target)]);
   return json(sessionView(result,c.now),201);
 }

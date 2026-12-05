@@ -37,7 +37,7 @@ export async function mediaLeaseScenario(call,fixture) {
     const challenge=await post("/v0/device_challenges",owner,{device_id,identity_key},201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const value=await post("/v0/devices",owner,{device_id,identity_key,challenge_id:challenge.challenge_id,proof,display_name:"媒体续租云端验收",platform:"windows"},previous?200:201);
-    return {id:device_id,code:value.device.device_code,pairing_password:value.pairing_password,token:value.device_token,keys};
+    return {id:device_id,code:value.device.verification_code,token:value.device_token,keys};
   }
   await fixture("rates");
   const owner=await account(),outsider=await account();
@@ -45,7 +45,7 @@ export async function mediaLeaseScenario(call,fixture) {
   await fixture("rates");
   const third=await enroll(owner),foreign=await enroll(outsider);
   await request("PUT",`/v0/devices/${target.id}/lease`,target.token,{accepting_sessions:true,listen_window_seconds:120});
-  const create=(grant="media_session")=>post("/v0/sessions",source,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:grant},201);
+  const create=(grant="media_session")=>post("/v0/sessions",source,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:grant},201);
   const accept=(s)=>post(`${path(s)}/accept`,target,{expected_revision:1,expected_grant:"media_session"});
   // 凭据有效后即建立媒体会话，双方租约续期不改变固定协调窗口。
   const bootstrap=await create(),bootAccepted=await accept(bootstrap);
@@ -134,7 +134,7 @@ export async function mediaLeaseScenario(call,fixture) {
   await renew(rotated,source,1,401);await renew(rotated,newSource,1,409);await renew(rotated,target,1,409);
   terminal(await snapshot(rotated,target),"closed");
   await fixture("rates");
-  const revokedDevice=await post("/v0/sessions",newSource,{target_device_code:target.code,pairing_password:target.pairing_password,wire_version:"ornova/0.2",requested_grant:"media_session"},201);await accept(revokedDevice);
+  const revokedDevice=await post("/v0/sessions",newSource,{target_device_id:target.id,wire_version:"ornova/0.2",requested_grant:"media_session"},201);await accept(revokedDevice);
   await fixture("credential",revokedDevice.session_id);
   await renew(revokedDevice,newSource,1,409);await renew(revokedDevice,target,1,401);
   await request("DELETE",`/v0/devices/${target.id}`,owner.token,undefined,204);

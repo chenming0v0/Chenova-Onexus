@@ -83,7 +83,7 @@ impl Persistence {
             local::checkpoint(&mut tx, &revision).await?;
         }
         sqlx::query(
-            "UPDATE devices SET device_code=upper(hex(randomblob(5))) WHERE device_code IS NULL",
+            "UPDATE devices SET verification_code=upper(hex(randomblob(5))) WHERE verification_code IS NULL",
         )
         .execute(&mut *tx)
         .await?;

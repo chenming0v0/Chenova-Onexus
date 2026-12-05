@@ -3,13 +3,16 @@ import { isIP } from "node:net";
 import contract from "./contract.json";
 import { fail } from "./errors";
 // 只解释本契约使用的 JSON Schema 子集，避免在 Worker 中动态生成校验代码。
-type Schema = { $ref?: string; type?: string; const?: unknown; enum?: unknown[]; oneOf?: Schema[]; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema; maxItems?: number; minItems?: number; minLength?: number; maxLength?: number; pattern?: string; format?: string; minimum?: number; maximum?: number };
+type Schema = { $ref?: string; type?: string; const?: unknown; enum?: unknown[]; oneOf?: Schema[]; anyOf?: Schema[]; not?: Schema; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema; maxItems?: number; minItems?: number; minLength?: number; maxLength?: number; pattern?: string; format?: string; minimum?: number; maximum?: number };
 export function resolve(ref: string): Schema {
   return ref.slice(2).split("/").reduce((v: any, k) => v[k], contract);
 }
 export function valid(s: Schema, v: unknown): boolean {
   if (s.$ref) return valid(resolve(s.$ref), v);
-  if (s.oneOf) return s.oneOf.filter(x => valid(x, v)).length === 1;
+  if (s.oneOf && s.oneOf.filter(x => valid(x, v)).length !== 1) return false;
+  if (s.not && valid(s.not, v)) return false;
+  if (s.anyOf && !s.anyOf.some(x => valid(x, v))) return false;
+  if (s.required && (!v || typeof v !== "object" || !s.required.every(k => Object.hasOwn(v, k)))) return false;
   if (s.const !== undefined && s.const !== v) return false;
   if (s.enum && !s.enum.includes(v)) return false;
   if (s.type === "object") {

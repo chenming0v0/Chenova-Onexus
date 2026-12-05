@@ -9,14 +9,6 @@ export const hex = (v: Uint8Array) => Buffer.from(v).toString("hex");
 export const objectId = () => hex(random(16));
 const codeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const deviceCode = () => [...random(10)].map(b => codeAlphabet[b & 31]).join("");
-export function pairingPassword() {
-  const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower = "abcdefghijklmnopqrstuvwxyz", special = "!#$%&()*+,-./:;<=>?@[]^_{|}~";
-  const all = upper + lower + "0123456789" + special;
-  const pick = (chars: string) => chars[random(1)[0] % chars.length];
-  const chars = [pick(upper), pick(lower), pick(special), ...Array.from({length:9}, () => pick(all))];
-  for (let i=chars.length-1;i>0;i--) { const j=random(1)[0]%(i+1);[chars[i],chars[j]]=[chars[j],chars[i]]; }
-  return chars.join("");
-}
 export const unhex = (v: string) => new Uint8Array(Buffer.from(v, "hex"));
 export function decode(v: string, size?: number): Uint8Array {
   const result = new Uint8Array(Buffer.from(v, "base64url"));

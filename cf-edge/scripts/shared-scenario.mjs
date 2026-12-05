@@ -22,7 +22,7 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     const challenge=await requireStatus(call("POST","/v0/device_challenges",owner,{device_id,identity_key}),201);
     const proof=Buffer.from(await crypto.subtle.sign("Ed25519",keys.privateKey,Buffer.from(challenge.signing_input,"base64url"))).toString("base64url");
     const result=await requireStatus(call("POST","/v0/devices",owner,{challenge_id:challenge.challenge_id,device_id,identity_key,proof,display_name:"共享验收设备",platform:"windows"}),201);
-    const d={owner,id:device_id,code:result.device.device_code,pairing_password:result.pairing_password,token:result.device_token};devices.push(d);return d;
+    const d={owner,id:device_id,code:result.device.verification_code,username:(await requireStatus(call("GET","/v0/account",owner),200)).username,token:result.device_token};devices.push(d);return d;
   }
   try {
     const caps=await requireStatus(call("GET","/v0/capabilities"),200);assert.equal(caps.features.signaling_mailbox,true);assert.deepEqual(caps.wire_versions,["ornova/0.2"]);
@@ -65,7 +65,7 @@ export async function sharedScenario(call,{invites=[],purgeSessions}={}) {
     await requireStatus(call("PUT",`${path}/candidates`,source.token,renewed),200);
     await requireStatus(call("PUT",`${path}/candidates`,source.token,candidate),409);
     const snapshot=await requireStatus(call("GET",path,target.token),200);assert.equal(snapshot.candidate_sets[0].device_id,source.id);assert.deepEqual(snapshot.candidate_sets[0].transport_identity,changed);assert.equal(snapshot.candidate_sets[0].candidate_generation,2);assert.equal(snapshot.candidate_sets[0].candidates[0].port,40001);
-    const crossInput={target_device_code:foreign.code,pairing_password:foreign.pairing_password,wire_version:input.wire_version,requested_grant:input.requested_grant};
+    const crossInput={target_device_code:foreign.code,target_username:foreign.username,wire_version:input.wire_version,requested_grant:input.requested_grant};
     const cross=await requireStatus(call("POST","/v0/sessions",source.token,crossInput,randomId()),201);
     await requireStatus(call("GET",`/v0/sessions/${cross.session_id}`,foreign.token),200);
     assert.equal(cross.state,"accepted");assert.ok(cross.admission);

@@ -146,19 +146,11 @@ pub fn device_code<'a>(value: &'a Value, key: &str) -> ApiResult<&'a str> {
     }
     Ok(text)
 }
-pub fn pairing_password(value: &Value) -> ApiResult<String> {
-    let text = string(value, "pairing_password")?;
-    if !(12..=128).contains(&text.chars().count())
-        || !text.bytes().any(|b| b.is_ascii_uppercase())
-        || !text.bytes().any(|b| b.is_ascii_lowercase())
-        || !text.bytes().any(|b| b.is_ascii_punctuation())
-    {
-        return Err(ApiError::invalid());
-    }
-    Ok(text.to_owned())
-}
 pub fn username(value: &Value) -> ApiResult<&str> {
-    let text = string(value, "username")?;
+    username_field(value, "username")
+}
+pub fn username_field<'a>(value: &'a Value, key: &str) -> ApiResult<&'a str> {
+    let text = string(value, key)?;
     if !(3..=32).contains(&text.len())
         || !text
             .bytes()
@@ -255,24 +247,6 @@ mod tests {
         let legacy = serde_json::json!({"password": "legacy-password-12"});
         assert!(registration_password(&legacy).is_err());
         assert!(password(&legacy).is_ok());
-    }
-
-    #[test]
-    fn pairing_password_requires_length_and_character_classes() {
-        for password in ["Link-Pair.7x", "ABcd!1234567"] {
-            assert_eq!(
-                pairing_password(&serde_json::json!({"pairing_password": password})).unwrap(),
-                password
-            );
-        }
-        for password in [
-            "Short!aA",
-            "alllowercase!",
-            "ALLUPPERCASE!",
-            "NoSpecialChars12",
-        ] {
-            assert!(pairing_password(&serde_json::json!({"pairing_password": password})).is_err());
-        }
     }
 
     #[test]
