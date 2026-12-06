@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Rust control
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate branch policy
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          if [[ "$EVENT" == "pull_request" ]]; then
+            [[ "$HEAD" == "dev" && "$HEAD_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == "dev" || "$REF" == "main" ]]
+          fi
+  lockfile:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Resolve initial lockfile or verify committed lockfile
+        shell: bash
+        run: |
+          if [[ -f Cargo.lock ]]; then
+            cargo +1.100.1 metadata --locked --format-version 1 > /dev/null
+          else
+            cargo +1.100.1 generate-lockfile
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onexus-Cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Install toolchain and verification dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          python scripts/fetch_openapi.py
+      - name: 构建 Rust 可执行文件
+        run: cargo +1.100.1 build --locked --release --workspace
+      - name: Package executables and corresponding source
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-${{ matrix.target }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Upload release assets from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-release-${{ matrix.target }}
+          path: dist/release-upload/
+          if-no-files-found: error
+      - name: Check source and contract
+        run: |
+          python -m pip install -r tests/requirements.txt
+          cargo +1.100.1 fmt --all -- --check
+          python scripts/verify_server.py --static
+      - name: Test Rust
+        run: |
+          cargo +1.100.1 test --locked --workspace
+          cargo +1.100.1 clippy --locked --workspace --all-targets
+      - name: Verify real HTTPS and UDP behavior
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --runtime --binaries target/release
+      - name: Verify WebUI identity and profile isolation
+        run: node tests/webui_state.mjs
+      - name: Verify interactive deployment on cloud terminal
+        if: runner.os == 'Linux'
+        run: python -B tests/setup_runtime.py target/release
+      - name: Verify independent standard TURN client on isolated cloud network
+        if: runner.os == 'Linux'
+        env:
+          CI: 'true'
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,CI unshare --net bash -c '
+            set -euo pipefail
+            ip link set lo up
+            ip address add 11.76.0.1/32 dev lo
+            ONEXUS_ISOLATED_NET=1 "$1" -B tests/relay_runtime.py target/release
+          ' bash "$(command -v python)"
