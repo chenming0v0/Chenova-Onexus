@@ -1,6 +1,6 @@
 # Chenova-Onexus · 辰·枢纽
 
-Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实例可启用标准 TURN/UDP 中继及携票 STUN。接口契约见 [超仓 OpenAPI](https://github.com/chenming0v0/MoFo-Remote/blob/dev/openapi.yaml)。历史 Workers 实现保存在 [bak 分支](https://github.com/chenming0v0/Chenova-Onexus/tree/bak/cf-edge)。
+Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实例可启用标准 TURN/UDP 中继及携票 STUN。接口契约见 [超仓 OpenAPI](https://github.com/chenming0v0/MoFo-Remote/blob/dev/openapi.yaml)。本仓不跟踪它，构建前由 `scripts/fetch_openapi.py` 同步到根目录。历史 Workers 实现保存在 [bak 分支](https://github.com/chenming0v0/Chenova-Onexus/tree/bak/cf-edge)。
 
 推荐将高频状态通信留在自有服务器的部署方式见 [Rust + D1 + Docker](deploy/README.md)：Rust 承担 API、心跳和会话协调，D1 保存长期数据，正常心跳与邮箱轮询不访问 Cloudflare。
 
