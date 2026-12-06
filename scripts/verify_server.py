@@ -54,7 +54,7 @@ def static(spec_path):
             db.execute("EXPLAIN " + query, [None] * query.count("?"))
             queries += 1
     db.close()
-    workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control2.yml").read_text(encoding="utf-8"))
+    workflow = yaml.safe_load((ROOT / ".github/workflows/rust-control.yml").read_text(encoding="utf-8"))
     assert "branch-policy" in workflow["jobs"] and "build" in workflow["jobs"]
     from package_mode_fixture import check as check_package_mode_fixture
     package_mode_fixture = check_package_mode_fixture(

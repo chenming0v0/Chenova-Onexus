@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Rust control2
+name: Rust control
 on:
   push:
     branches: [dev, main]

@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Refresh backend lock control2
+name: Refresh backend lock
 on:
   push:
     branches: [dev, main]
     paths:
       - '**/Cargo.toml'
       - 'Cargo.toml'
-      - '.github/workflows/lock-refresh-control2.yml'
+      - '.github/workflows/lock-refresh-control.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: lock-refresh-control2-${{ github.ref }}
+  group: lock-refresh-control-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   lock:
