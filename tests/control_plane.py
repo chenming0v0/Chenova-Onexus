@@ -119,7 +119,7 @@ def check(h):
     claim = {"claim_secret":qr["claim_secret"]}
     login = h.request("POST", path+"/poll", claim, headers={"Prefer": "persistent-session"})
     assert login["state"] == "complete"
-    refresh = {"refresh_token": login["refresh_token"]}
+    refresh = {"refresh_token": login["login"]["refresh_token"]}
     renewed = h.request("POST", "/v0/auth/refresh", refresh)
     assert renewed["account"]["account_id"] == preview["account"]["account_id"]
     h.request("POST", "/v0/auth/revoke", refresh, status=204)

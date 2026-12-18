@@ -7,6 +7,13 @@ use crate::{
 use serde_json::{Value, json};
 use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
 
+fn valid_custom(code: &str) -> bool {
+    (8..=16).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        && code.bytes().any(|b| b.is_ascii_digit())
+        && code.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
 pub async fn issue(
     db: &mut SqliteConnection,
     p: &Principal,
@@ -25,7 +32,22 @@ pub async fn issue(
         }
         return Ok(json!({"verified":true}));
     }
-    input::fields(body, &[], &[])?;
+    input::fields(body, &[], &["custom_code", "custom_only", "disable"])?;
+    if body.get("disable") == Some(&Value::Bool(true)) {
+        sqlx::query("DELETE FROM assist_codes WHERE device_id=?")
+            .bind(id)
+            .execute(db)
+            .await?;
+        return Ok(json!({"disabled":true}));
+    }
+    let custom_only = body.get("custom_only") == Some(&Value::Bool(true));
+    let custom = body
+        .get("custom_code")
+        .map(|_| input::string(body, "custom_code"))
+        .transpose()?;
+    if (custom_only && custom.is_none()) || custom.is_some_and(|code| !valid_custom(code)) {
+        return Err(ApiError::invalid());
+    }
     let listening: i64 = sqlx::query_scalar("SELECT listening_until FROM devices WHERE device_id=? AND account_id=? AND revoked=0 AND lease_expires_at>?")
         .bind(id).bind(&p.account).bind(now).fetch_optional(&mut *db).await?.ok_or_else(ApiError::conflict)?;
     if listening <= now {
@@ -47,32 +69,50 @@ pub async fn issue(
         }
     }
     let assist_id = assist_id.ok_or_else(ApiError::conflict)?;
+    let custom_hash = match custom {
+        Some(code) => Some(crypto::hash_password(code.to_owned()).await?),
+        None => None,
+    };
     let code = crypto::device_code()?;
+    let digest = if custom_only {
+        crypto::id()?
+    } else {
+        crypto::digest(code.as_bytes())
+    };
     let challenge = crypto::id()?;
     let expires = (now + 120).min(listening);
-    sqlx::query("INSERT INTO assist_codes(device_id,challenge_id,code_digest,expires_at) VALUES(?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET challenge_id=excluded.challenge_id,code_digest=excluded.code_digest,expires_at=excluded.expires_at")
-        .bind(id).bind(&challenge).bind(crypto::digest(code.as_bytes())).bind(expires).execute(db).await?;
+    sqlx::query("INSERT INTO assist_codes(device_id,challenge_id,code_digest,expires_at,custom_hash) VALUES(?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET challenge_id=excluded.challenge_id,code_digest=excluded.code_digest,expires_at=excluded.expires_at,custom_hash=excluded.custom_hash")
+        .bind(id).bind(&challenge).bind(digest).bind(expires).bind(custom_hash).execute(db).await?;
     Ok(
         json!({"assist_id":assist_id,"verification_code":code,"challenge_id":challenge,"expires_at":expires}),
     )
 }
 
 async fn lookup(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResult<SqliteRow> {
-    let code = input::device_code(body, "target_device_code")?;
-    let (column, target) = if body.get("target_assist_id").is_some() {
+    let code = input::string(body, "target_device_code")?;
+    if !valid_custom(code) {
+        input::device_code(body, "target_device_code")?;
+    }
+    if body.get("target_assist_id").is_some() {
         let id = input::string(body, "target_assist_id")?;
         if id.len() != 9 || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(ApiError::invalid());
         }
-        ("d.assist_id", id.to_owned())
-    } else {
-        (
-            "a.username",
-            input::username_field(body, "target_username")?.to_owned(),
-        )
-    };
-    let row = sqlx::query(&format!("SELECT d.*, c.challenge_id FROM assist_codes c JOIN devices d ON d.device_id=c.device_id JOIN accounts a ON a.account_id=d.account_id WHERE {column}=? AND a.active=1 AND d.revoked=0 AND c.code_digest=? AND c.expires_at>?"))
-        .bind(target).bind(crypto::digest(code.as_bytes())).bind(now).fetch_optional(&mut *db).await?.ok_or_else(||ApiError::new(401,"INVALID_CREDENTIALS"))?;
+        let row = sqlx::query("SELECT d.*, c.challenge_id, c.custom_hash, c.code_digest=? AS temporary_match FROM assist_codes c JOIN devices d ON d.device_id=c.device_id JOIN accounts a ON a.account_id=d.account_id WHERE d.assist_id=? AND a.active=1 AND d.revoked=0 AND c.expires_at>?")
+            .bind(crypto::digest(code.as_bytes())).bind(id).bind(now).fetch_optional(&mut *db).await?.ok_or_else(||ApiError::new(401,"INVALID_CREDENTIALS"))?;
+        if row.get::<bool, _>("temporary_match") {
+            return Ok(row);
+        }
+        if let Some(hash) = row.get::<Option<String>, _>("custom_hash") {
+            if crypto::check_password(code.to_owned(), hash).await? {
+                return Ok(row);
+            }
+        }
+        return Err(ApiError::new(401, "INVALID_CREDENTIALS"));
+    }
+    let username = input::username_field(body, "target_username")?;
+    let row = sqlx::query("SELECT d.*, c.challenge_id FROM assist_codes c JOIN devices d ON d.device_id=c.device_id JOIN accounts a ON a.account_id=d.account_id WHERE a.username=? AND a.active=1 AND d.revoked=0 AND c.code_digest=? AND c.expires_at>?")
+        .bind(username).bind(crypto::digest(code.as_bytes())).bind(now).fetch_optional(&mut *db).await?.ok_or_else(||ApiError::new(401,"INVALID_CREDENTIALS"))?;
     Ok(row)
 }
 

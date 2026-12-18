@@ -90,6 +90,7 @@ async fn local_pool() -> SqlitePool {
         include_str!("../../migrations/0009_session_routes.sql"),
         include_str!("../../migrations/0010_account_refresh.sql"),
         include_str!("../../migrations/0011_assist_id.sql"),
+        include_str!("../../migrations/0012_assist_custom.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&pool).await.unwrap();
     }
