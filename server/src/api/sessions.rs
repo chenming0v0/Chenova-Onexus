@@ -84,6 +84,7 @@ pub async fn create(
         &[
             "target_device_id",
             "target_username",
+            "target_assist_id",
             "target_device_code",
             "route_kind",
             "route_audience",
@@ -91,9 +92,11 @@ pub async fn create(
         ],
     )?;
     let by_id = body.get("target_device_id").is_some();
-    if by_id == body.get("target_username").is_some()
-        || by_id == body.get("target_device_code").is_some()
-    {
+    let targets = ["target_username", "target_assist_id", "target_device_id"]
+        .iter()
+        .filter(|name| body.get(**name).is_some())
+        .count();
+    if targets != 1 || by_id == body.get("target_device_code").is_some() {
         return Err(ApiError::invalid());
     }
     let route_kind = if body.get("route_kind").is_some() {
@@ -149,6 +152,9 @@ pub async fn create(
             return Err(ApiError::invalid());
         }
         let (target, challenge) = super::assist::redeem(db, body, now).await?;
+        if target.get::<String, _>("account_id") == p.account {
+            return Err(ApiError::invalid());
+        }
         (target, Some(challenge))
     };
     let target: String = target_row.get("device_id");

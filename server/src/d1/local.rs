@@ -25,6 +25,7 @@ const TABLES: &[(&str, &[&str])] = &[
         &[
             "device_id",
             "verification_code",
+            "assist_id",
             "account_id",
             "public_key",
             "display_name",
@@ -65,7 +66,7 @@ pub async fn install(db: &mut SqliteConnection) -> DeployResult<()> {
     .await?;
     let upgrade = old
         .as_ref()
-        .is_none_or(|sql| !sql.contains("verification_code"))
+        .is_none_or(|sql| !sql.contains("assist_id"))
         && revision(db).await?.is_some();
     if upgrade {
         for event in ["INSERT", "UPDATE", "DELETE"] {

@@ -17,6 +17,7 @@ async fn session_creation_binds_account_and_current_device_code() {
         include_str!("../../migrations/0008_device_assist.sql"),
         include_str!("../../migrations/0009_session_routes.sql"),
         include_str!("../../migrations/0010_account_refresh.sql"),
+        include_str!("../../migrations/0011_assist_id.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut db).await.unwrap();
     }
@@ -93,10 +94,25 @@ async fn session_creation_binds_account_and_current_device_code() {
     let invitation = super::super::assist::issue(&mut db, &guest, &ids[2], &json!({}), 100)
         .await
         .unwrap();
+    let public_id = invitation["assist_id"].as_str().unwrap();
+    assert_eq!(public_id.len(), 9);
+    assert!(public_id.bytes().all(|b| b.is_ascii_digit()));
+    let renewed = super::super::assist::issue(&mut db, &guest, &ids[2], &json!({}), 101)
+        .await
+        .unwrap();
+    assert_eq!(renewed["assist_id"], public_id);
+    let proof =
+        json!({"target_assist_id":public_id,"target_device_code":renewed["verification_code"]});
+    let verified = super::super::assist::issue(&mut db, &principal, &ids[0], &proof, 101)
+        .await
+        .unwrap();
+    assert_eq!(verified["verified"], true);
     let assisted = create(
         &mut db,
         &principal,
-        &request(json!({"target_username":"owner_b","target_device_code":invitation["verification_code"]})),
+        &request(
+            json!({"target_assist_id":public_id,"target_device_code":renewed["verification_code"]}),
+        ),
         &crypto::id().unwrap(),
         100,
     )

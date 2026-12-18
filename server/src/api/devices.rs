@@ -16,9 +16,11 @@ pub fn identity(public: &str) -> ApiResult<Value> {
 }
 pub fn snapshot(row: &SqliteRow, now: i64) -> ApiResult<Value> {
     let online = row.get::<i64, _>("revoked") == 0 && row.get::<i64, _>("lease_expires_at") > now;
-    Ok(
-        json!({"device_id":row.get::<String,_>("device_id"),"verification_code":row.get::<String,_>("verification_code"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")}),
-    )
+    let mut device = json!({"device_id":row.get::<String,_>("device_id"),"verification_code":row.get::<String,_>("verification_code"),"display_name":row.get::<String,_>("display_name"),"platform":row.get::<String,_>("platform"),"identity_key":identity(&row.get::<String,_>("public_key"))?,"online":online,"accepting_sessions":online&&row.get::<i64,_>("listening_until")>now,"lease_expires_at":row.get::<i64,_>("lease_expires_at"),"created_at":row.get::<i64,_>("created_at")});
+    if let Some(id) = row.get::<Option<String>, _>("assist_id") {
+        device["assist_id"] = json!(id);
+    }
+    Ok(device)
 }
 pub async fn owned(
     db: &mut SqliteConnection,
