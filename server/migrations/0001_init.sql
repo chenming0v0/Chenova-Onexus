@@ -1,0 +1,24 @@
+-- SPDX-License-Identifier: AGPL-3.0-only
+CREATE TABLE instance (singleton INTEGER PRIMARY KEY CHECK(singleton=1), instance_id TEXT NOT NULL, cursor_key TEXT NOT NULL, dummy_password TEXT NOT NULL);
+CREATE TABLE accounts (account_id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE invites (hash TEXT PRIMARY KEY, consumed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE devices (device_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(account_id), public_key TEXT NOT NULL, display_name TEXT NOT NULL, platform TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, lease_expires_at INTEGER NOT NULL DEFAULT 0, listening_until INTEGER NOT NULL DEFAULT 0, polling_until INTEGER NOT NULL DEFAULT 0, mailbox_floor INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX devices_owner ON devices(account_id,created_at,device_id);
+CREATE TABLE tokens (hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(account_id), device_id TEXT REFERENCES devices(device_id), expires_at INTEGER NOT NULL);
+CREATE INDEX tokens_account ON tokens(account_id);
+CREATE INDEX tokens_device ON tokens(device_id);
+CREATE INDEX tokens_expiry ON tokens(expires_at);
+CREATE TABLE challenges (challenge_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(account_id), device_id TEXT NOT NULL, public_key TEXT NOT NULL, signing_input TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX challenges_owner ON challenges(account_id,expires_at);
+CREATE TABLE sessions (session_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(account_id), initiator TEXT NOT NULL REFERENCES devices(device_id), target TEXT NOT NULL REFERENCES devices(device_id), state TEXT NOT NULL, revision INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, terminal_at INTEGER, context_id TEXT, admission_secret TEXT, admission_expires_at INTEGER, close_reason TEXT);
+CREATE INDEX sessions_initiator ON sessions(initiator,created_at,session_id);
+CREATE INDEX sessions_target ON sessions(target,created_at,session_id);
+CREATE INDEX sessions_expiry ON sessions(state,expires_at);
+CREATE TABLE candidates (session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE, device_id TEXT NOT NULL REFERENCES devices(device_id), generation INTEGER NOT NULL, body_hash TEXT NOT NULL, candidates_json TEXT NOT NULL, session_revision INTEGER NOT NULL, PRIMARY KEY(session_id,device_id));
+CREATE TABLE events (event_id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL REFERENCES devices(device_id), session_id TEXT NOT NULL, session_revision INTEGER NOT NULL, event_type TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX events_device ON events(device_id,event_id);
+CREATE TABLE idempotency (subject TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL, body_hash TEXT NOT NULL, session_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(subject,path,key));
+CREATE INDEX idempotency_expiry ON idempotency(expires_at);
+CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX rates_expiry ON rate_limits(expires_at);
+PRAGMA user_version=1;

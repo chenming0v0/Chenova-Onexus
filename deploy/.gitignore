@@ -1,0 +1,4 @@
+.env
+secrets/
+d1/wrangler.jsonc
+d1/.wrangler/
