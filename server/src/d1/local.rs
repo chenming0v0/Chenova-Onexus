@@ -64,10 +64,8 @@ pub async fn install(db: &mut SqliteConnection) -> DeployResult<()> {
     )
     .fetch_optional(&mut *db)
     .await?;
-    let upgrade = old
-        .as_ref()
-        .is_none_or(|sql| !sql.contains("assist_id"))
-        && revision(db).await?.is_some();
+    let upgrade =
+        old.as_ref().is_none_or(|sql| !sql.contains("assist_id")) && revision(db).await?.is_some();
     if upgrade {
         for event in ["INSERT", "UPDATE", "DELETE"] {
             sqlx::query(&format!("DROP TRIGGER IF EXISTS d1_devices_{event}"))
