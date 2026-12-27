@@ -13,32 +13,23 @@ env:
   PYTHONIOENCODING: utf-8
 jobs:
   branch-policy:
+    name: 分支规则
     runs-on: ubuntu-24.04
     steps:
-      - name: 核对分支来源
+      - name: 核对主分支合并来源
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-          REF: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          if [[ "$EVENT" == "pull_request" && "$BASE" == main ]]; then
-            [[ "$HEAD" == "dev" && "$HEAD_REPO" == "$REPO" ]]
-          elif [[ "$EVENT" != "pull_request" ]]; then == "dev" || "$REF" == "main" ]]
-          fi
+        run: test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
   build:
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
     name: 后端和部署测试 · ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: windows-2022
-            target: x86_64-pc-windows-msvc
+        os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:

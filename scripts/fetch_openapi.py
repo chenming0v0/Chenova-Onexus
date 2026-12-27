@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -33,11 +34,15 @@ def locate() -> tuple[str, str]:
 def read(kind: str, source: str) -> bytes:
     if kind == "path":
         return pathlib.Path(source).read_bytes()
-    try:
-        with urllib.request.urlopen(source, timeout=30) as response:
-            return response.read()
-    except (OSError, urllib.error.URLError) as exc:
-        raise SystemExit(f"取不到超仓的 openapi.yaml：{source}（{exc}）。先确认超仓 {SUPER_REF} 分支根目录已有该文件。")
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(source, timeout=30) as response:
+                return response.read()
+        except OSError as exc:
+            temporary = not isinstance(exc, urllib.error.HTTPError) or exc.code in {429, 500, 502, 503, 504}
+            if not temporary or attempt == 2:
+                raise SystemExit(f"取不到超仓的 openapi.yaml：{source}（{exc}）") from exc
+            time.sleep(2 ** (attempt + 1))
 
 
 def main() -> int:
