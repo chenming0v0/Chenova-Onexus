@@ -8,7 +8,7 @@ Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实
 
 ## 云端测试与打包
 
-[01 · 自动化测试](.github/workflows/ci.yml) 在 Linux 和 Windows 编译后端并验证 HTTPS 与 UDP。Linux 另运行 Rust 测试、Clippy、接口与迁移核对、管理页和部署向导测试，以及 TURN 收发、续租、撤销和断流测试。验证报告见 `onexus-tests-*` 附件。依赖锁更新通过维护任务手动执行。
+[01 · 自动化测试](.github/workflows/ci.yml) 在 Linux 和 Windows 编译后端并验证 HTTPS 与 UDP。Linux 运行 Rust 测试、接口与迁移核对、管理页和部署向导测试，以及 TURN 收发、续租、撤销和断流测试。依赖锁更新通过维护任务手动执行。
 
 [02 · 构建后端与容器镜像](.github/workflows/build.yml) 由版本标签或手动运行生成发行包。Linux、Windows 和容器镜像分别上传。容器镜像可用 `docker load -i onexus-linux-amd64.tar.gz` 载入。面向 `dev` 的相关拉取请求在云端验证容器运行和持久化。
 
