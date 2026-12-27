@@ -8,9 +8,9 @@ Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实
 
 ## 云端测试与打包
 
-[01 · 自动化测试](.github/workflows/ci.yml) 在 Linux 和 Windows 编译后端并验证 HTTPS 与 UDP。Linux 运行 Rust 测试、接口与迁移核对、管理页和部署向导测试，以及 TURN 收发、续租、撤销和断流测试。依赖锁更新通过维护任务手动执行。
+[01 · 自动化测试](.github/workflows/ci.yml) 在 `dev` 推送时使用 Linux 运行 Rust 测试、接口与迁移核对、HTTPS 与 UDP、管理页和部署向导测试。手动运行时额外验证 TURN 收发、续租、撤销和断流。依赖锁更新通过维护任务手动执行。
 
-[02 · 构建后端与容器镜像](.github/workflows/build.yml) 由版本标签或手动运行生成发行包。Linux、Windows 和容器镜像分别上传。容器镜像可用 `docker load -i onexus-linux-amd64.tar.gz` 载入。面向 `dev` 的相关拉取请求在云端验证容器运行和持久化。
+[02 · 构建后端与容器镜像](.github/workflows/build.yml) 由版本标签或手动运行生成发行包。Linux、Windows 和容器镜像分别上传。容器镜像可用 `docker load -i onexus-linux-amd64.tar.gz` 载入。
 
 ## 自建部署
 
@@ -64,7 +64,7 @@ Rust 通过已授权设备会话签发短期探测票据，UDP 监听器验票�
 
 服务停止后备份整个状态目录，包含配置、数据库及其 WAL 文件、证书和私钥。升级时保留状态目录，用新版本程序启动相同配置，数据库迁移会自动执行。每个数据库只允许一个服务进程。SIGINT / Ctrl+C 会给现有请求最多五秒退出时间。
 
-查看 `onexus-server --help`、`onexus-setup --help` 与各子命令 `--help` 获取部署参数。构建提交、依赖与源码归档大小见发布包的 `build-info.json`。运行报告随测试任务上传，Linux 测试另含标准客户端 `relay-verification.json` 和交互部署 `setup-verification.json`。
+查看 `onexus-server --help`、`onexus-setup --help` 与各子命令 `--help` 获取部署参数。构建提交、依赖与源码归档大小见发布包的 `build-info.json`。测试结果见自动化测试运行日志。
 
 ## 许可
 

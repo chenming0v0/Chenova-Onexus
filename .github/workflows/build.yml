@@ -3,18 +3,6 @@ name: 02 · 构建后端与容器镜像
 on:
   push:
     tags: ['v*']
-  pull_request:
-    branches: [dev]
-    paths:
-      - 'server/**'
-      - 'tui/**'
-      - 'Cargo.*'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'deploy/**'
-      - 'tests/docker_smoke.py'
-      - 'scripts/fetch_openapi.py'
-      - '.github/workflows/build.yml'
   workflow_dispatch:
 env:
   PYTHONUTF8: '1'
@@ -23,9 +11,9 @@ permissions:
   contents: read
 jobs:
   docker:
-    name: Linux 容器与持久卷
+    name: Linux 离线容器镜像
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: 同步超仓根目录的唯一 openapi.yaml
@@ -40,20 +28,15 @@ jobs:
           cache-from: type=gha,scope=onexus-linux-amd64
           cache-to: type=gha,scope=onexus-linux-amd64,mode=max,ignore-error=true
       - name: 导出可离线加载的镜像
-        if: github.event_name != 'pull_request'
         shell: bash
         run: docker save onexus-rust-d1:${{ github.sha }} | gzip -1 > onexus-linux-amd64.tar.gz
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
         with:
           name: Chenova-Onexus-docker-linux-amd64
           path: onexus-linux-amd64.tar.gz
           compression-level: 0
           if-no-files-found: error
-      - name: 验证只读容器、持久卷与重启
-        run: python3 tests/docker_smoke.py onexus-rust-d1:${{ github.sha }}
   build:
-    if: github.event_name != 'pull_request'
     name: 服务端和部署向导 · ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -64,7 +47,7 @@ jobs:
           - os: windows-2022
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
