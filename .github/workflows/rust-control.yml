@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Rust control
+name: 01 · 自动化测试
 on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,41 +15,22 @@ jobs:
   branch-policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Validate branch policy
+      - name: 核对分支来源
         env:
           EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref_name }}
         shell: bash
         run: |
-          if [[ "$EVENT" == "pull_request" ]]; then
+          if [[ "$EVENT" == "pull_request" && "$BASE" == main ]]; then
             [[ "$HEAD" == "dev" && "$HEAD_REPO" == "$REPO" ]]
-          else
-            [[ "$REF" == "dev" || "$REF" == "main" ]]
+          elif [[ "$EVENT" != "pull_request" ]]; then == "dev" || "$REF" == "main" ]]
           fi
-  lockfile:
-    needs: branch-policy
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust
-        run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Resolve initial lockfile or verify committed lockfile
-        shell: bash
-        run: |
-          if [[ -f Cargo.lock ]]; then
-            cargo +1.100.1 metadata --locked --format-version 1 > /dev/null
-          else
-            cargo +1.100.1 generate-lockfile
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: onexus-Cargo-lock
-          path: Cargo.lock
-          if-no-files-found: error
   build:
+    name: 后端和部署测试 · ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,47 +52,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
-      - name: Install toolchain and verification dependencies
+      - name: 安装工具链并同步接口文档
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
           python scripts/fetch_openapi.py
       - name: 构建 Rust 可执行文件
         run: cargo +1.100.1 build --locked --release --workspace
-      - name: Package executables and corresponding source
-        env:
-          CI: 'true'
-        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Chenova-Onexus-${{ matrix.target }}
-          path: dist/
-          include-hidden-files: true
-          if-no-files-found: error
-      - name: Upload release assets from this run
-        uses: actions/upload-artifact@v4
-        with:
-          name: Chenova-Onexus-release-${{ matrix.target }}
-          path: dist/release-upload/
-          if-no-files-found: error
-      - name: Check source and contract
+      - name: 核对源码、接口和数据库迁移
         run: |
           python -m pip install -r tests/requirements.txt
           cargo +1.100.1 fmt --all -- --check
           python scripts/verify_server.py --static
-      - name: Test Rust
+      - name: 运行 Rust 测试和 Clippy
         run: |
           cargo +1.100.1 test --locked --workspace
           cargo +1.100.1 clippy --locked --workspace --all-targets
-      - name: Verify real HTTPS and UDP behavior
+      - name: 验证 HTTPS 与 UDP
         env:
           CI: 'true'
         run: python scripts/verify_server.py --runtime --binaries target/release
-      - name: Verify WebUI identity and profile isolation
+      - name: 验证管理页身份与配置隔离
         run: node tests/webui_state.mjs
-      - name: Verify interactive deployment on cloud terminal
+      - name: 验证注册密码策略
+        if: runner.os == 'Linux'
+        run: python -B tests/password_policy.py target/release
+      - name: 验证交互部署向导
         if: runner.os == 'Linux'
         run: python -B tests/setup_runtime.py target/release
-      - name: Verify independent standard TURN client on isolated cloud network
+      - name: 隔离网络中验证标准 TURN 客户端
         if: runner.os == 'Linux'
         env:
           CI: 'true'
@@ -123,3 +91,9 @@ jobs:
             ip address add 11.76.0.1/32 dev lo
             ONEXUS_ISOLATED_NET=1 "$1" -B tests/relay_runtime.py target/release
           ' bash "$(command -v python)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onexus-tests-${{ matrix.os }}
+          path: dist/*verification.json
+          if-no-files-found: warn
