@@ -185,23 +185,25 @@ async def check(h, server):
             await retire(a, b)
         print("TURN 媒体租约撤销及会话关闭双向断流通过", flush=True)
 
-        # 实际等待标准分配到期，持续续两端媒体租约，另一个分配保持正常刷新。
-        path = create()
-        a, b = await connected(path)
-        generation = 0
+        expiry = {"status": "skipped", "reason": "未选择 600 秒分配到期专项"}
+        if os.environ.get("ONEXUS_TURN_EXPIRY", "1") == "1":
+            # 实际等待标准分配到期，持续续两端媒体租约，另一个分配保持正常刷新。
+            path = create()
+            a, b = await connected(path)
+            generation = 0
 
-        def renew_expiry_session():
-            nonlocal generation
-            generation += 1
-            renew(path, generation)
+            def renew_expiry_session():
+                nonlocal generation
+                generation += 1
+                renew(path, generation)
 
-        expiry = await verify_allocation_expiry(a, b, renew_expiry_session)
-        # 同一有效会话重新准入并分配，确认到期关闭的是旧分配。
-        replacement = await allocated(issue(path, source))
-        await release(replacement)
-        h.request("DELETE", path + "/lease", token=target["token"])
-        await retire(a, b)
-        print("TURN 标准分配自然到期及同会话重新分配通过", flush=True)
+            expiry = await verify_allocation_expiry(a, b, renew_expiry_session)
+            # 同一有效会话重新准入并分配，确认到期关闭的是旧分配。
+            replacement = await allocated(issue(path, source))
+            await release(replacement)
+            h.request("DELETE", path + "/lease", token=target["token"])
+            await retire(a, b)
+            print("TURN 标准分配自然到期及同会话重新分配通过", flush=True)
 
         path = create()
         a, b = await connected(path)

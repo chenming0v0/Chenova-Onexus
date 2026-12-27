@@ -3,8 +3,6 @@ name: 02 · 构建后端与 Docker 镜像
 on:
   push:
     tags: ['v*']
-    branches: [dev]
-    paths: ['.github/workflows/build.yml', 'scripts/verify_server.py', 'Dockerfile', '.dockerignore']
   pull_request:
     branches: [dev]
     paths:
@@ -32,8 +30,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: 同步超仓根目录的唯一 openapi.yaml
         run: python3 scripts/fetch_openapi.py
+      - uses: docker/setup-buildx-action@v3
       - name: 构建 Linux 镜像
-        run: docker build -t onexus-rust-d1:${{ github.sha }} .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: onexus-rust-d1:${{ github.sha }}
+          cache-from: type=gha,scope=onexus-linux-amd64
+          cache-to: type=gha,scope=onexus-linux-amd64,mode=max,ignore-error=true
       - name: 导出可离线加载的镜像
         if: github.event_name != 'pull_request'
         shell: bash
@@ -72,6 +77,9 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           python scripts/fetch_openapi.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: onexus-${{ matrix.os }}
       - name: 构建 Rust 可执行文件
         run: cargo +1.100.1 build --locked --release --workspace
       - name: 打包二进制、许可证和对应源码
