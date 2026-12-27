@@ -6,6 +6,12 @@ Onexus 是 Rust 编写的 HTTPS 账号、设备和会话协调服务。自建实
 
 密码登录和扫码领取可通过 `Prefer: persistent-session` 请求长期会话。访问令牌有效期为 24 小时，每次成功续期后，刷新凭据可再使用 90 天。退出会撤销该次登录的凭据。升级服务时，已有访问令牌按原期限生效；下一次使用支持长期会话的客户端登录时即可获得刷新凭据。
 
+## 云端测试与打包
+
+[01 · 自动化测试](.github/workflows/ci.yml) 在 Linux 和 Windows 上运行后端、管理页与部署测试。验证报告在对应运行的 `onexus-tests-*` 附件中。依赖锁更新通过维护任务手动执行。
+
+[02 · 构建后端与 Docker 镜像](.github/workflows/build.yml) 由版本标签、手动运行或 `dev` 上的打包配置变更触发。Linux、Windows 和容器镜像分别上传。容器镜像可用 `docker load -i onexus-linux-amd64.tar.gz` 载入。面向 `dev` 的相关拉取请求在云端验证容器运行和持久化。
+
 ## 自建部署
 
 下载与系统匹配的发布包及对应源码包，可按发布页核对文件大小。Linux 包面向 Ubuntu 24.04 / glibc 2.39，Windows 包面向 Windows x64。编译和运行验收在 GitHub Actions 完成。
@@ -58,7 +64,7 @@ Rust 通过已授权设备会话签发短期探测票据，UDP 监听器验票�
 
 服务停止后备份整个状态目录，包含配置、数据库及其 WAL 文件、证书和私钥。升级时保留状态目录，用新版本程序启动相同配置，数据库迁移会自动执行。每个数据库只允许一个服务进程。SIGINT / Ctrl+C 会给现有请求最多五秒退出时间。
 
-查看 `onexus-server --help`、`onexus-setup --help` 与各子命令 `--help` 获取部署参数。构建提交、依赖与源归档摘要见发布包的 `build-info.json`；实际云端验收结果见 `verification.json`、`webui-verification.json`，Linux 包另含标准客户端 `relay-verification.json` 和交互部署 `setup-verification.json`。
+查看 `onexus-server --help`、`onexus-setup --help` 与各子命令 `--help` 获取部署参数。构建提交、依赖与源码归档大小见发布包的 `build-info.json`。运行报告随测试任务上传，Linux 测试另含标准客户端 `relay-verification.json` 和交互部署 `setup-verification.json`。
 
 ## 许可
 
