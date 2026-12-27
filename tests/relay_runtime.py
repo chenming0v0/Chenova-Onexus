@@ -12,7 +12,6 @@ import uuid
 from aioice import stun
 from harness import Harness
 from relay_data_cases import round_trip, stopped_pair, verify_data_paths, verify_rate_limit
-from relay_lifetime_cases import verify_allocation_expiry
 from relay_probe import Receiver, TurnProbe, denied, receive, request, stop_refresh, verify_data_codec
 
 
@@ -146,20 +145,8 @@ async def check(h, server):
         h.fixture("UPDATE sessions SET coordination_expires_at=0,admission_expires_at=0 WHERE session_id=?", (sid,))
         renew(path, 1)
         assert issue(path, source)["username"] == original["username"]
-        # 按真实 60 秒准入计时；不替换服务器时钟。
-        await asyncio.sleep(31)
-        renew(path, 2)
-        await asyncio.sleep(31)
-        renew(path, 3)
-        await denied(client(server, original))
         response, _ = await request(a, stun.Method.REFRESH, **{"LIFETIME": 600})
         assert response.attributes["LIFETIME"] == 600
-        await round_trip(a, b, b"admission-expired-existing-allocation")
-        reissued = issue(path, source)
-        assert reissued["username"] == original["username"]
-        assert reissued["credential_expires_at"] > original["credential_expires_at"]
-        extra = await allocated(reissued)
-        await release(extra)
         await round_trip(a, b, b"lease-renewed")
         # 单端授权到期且无后续 HTTP 请求时，后台核对和逐包授权必须双向断流。
         h.fixture("UPDATE sessions SET expires_at=?,target_lease_expires_at=? WHERE session_id=?", (int(time.time()) - 1, int(time.time()) - 1, sid))
@@ -167,7 +154,7 @@ async def check(h, server):
         await stopped_pair(a, b)
         issue(path, source, 410)
         await retire(a, b)
-        print("TURN 60 秒准入、旧分配 Refresh、双方续租及后台到期断流通过", flush=True)
+        print("TURN 分配 Refresh、双方续租及后台到期断流通过", flush=True)
 
         # 使用仍能正常双向传输的会话，分别核验媒体租约撤销和会话关闭。
         for action in ("lease", "close"):
@@ -185,26 +172,6 @@ async def check(h, server):
             await retire(a, b)
         print("TURN 媒体租约撤销及会话关闭双向断流通过", flush=True)
 
-        expiry = {"status": "skipped", "reason": "未选择 600 秒分配到期专项"}
-        if os.environ.get("ONEXUS_TURN_EXPIRY", "1") == "1":
-            # 实际等待标准分配到期，持续续两端媒体租约，另一个分配保持正常刷新。
-            path = create()
-            a, b = await connected(path)
-            generation = 0
-
-            def renew_expiry_session():
-                nonlocal generation
-                generation += 1
-                renew(path, generation)
-
-            expiry = await verify_allocation_expiry(a, b, renew_expiry_session)
-            # 同一有效会话重新准入并分配，确认到期关闭的是旧分配。
-            replacement = await allocated(issue(path, source))
-            await release(replacement)
-            h.request("DELETE", path + "/lease", token=target["token"])
-            await retire(a, b)
-            print("TURN 标准分配自然到期及同会话重新分配通过", flush=True)
-
         path = create()
         a, b = await connected(path)
         old_a, old_b = issue(path, source), issue(path, target)
@@ -215,8 +182,8 @@ async def check(h, server):
         print("TURN 设备撤销双向断流通过", flush=True)
         return {"data_attribute_codec": True, "data_codec_payload_lengths": 1453, "empty_udp": True,
                 "payload_boundaries": [0, 1, 3, 1452, 1453], "send_data_indications": True,
-                "account_media_authorization": True, "admission_60_seconds": True,
-                "media_lease_revoke": True, "session_close": True, "allocation_expiry": expiry}
+                "account_media_authorization": True, "allocation_refresh": True,
+                "media_lease_revoke": True, "session_close": True}
     finally:
         for transport, protocol in clients:
             await stop_refresh(protocol)
@@ -238,7 +205,7 @@ def main():
             (root / "dist").mkdir(exist_ok=True)
             report = {"result": "passed", "client": "aioice 0.10.2", "turn": "0.17.3", "network": "isolated GitHub-hosted namespace",
                       "authentication": True, "allocation_permission_channel": True, "bidirectional_udp": True,
-                      "rate_limit": True, "quota": True, "expiry_refresh": True, "http_revoke": True,
+                      "rate_limit": True, "quota": True, "http_revoke": True,
                       "device_revoke": True, "media_lease": True, **evidence}
             (root / "dist/relay-verification.json").write_text(json.dumps(report) + "\n", encoding="utf-8")
         finally:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: 02 · 构建后端与 Docker 镜像
+name: 02 · 构建后端与容器镜像
 on:
   push:
     tags: ['v*']

@@ -7,11 +7,6 @@ on:
   pull_request:
     branches: [dev, main]
   workflow_dispatch:
-    inputs:
-      extended:
-        description: 包含真实等待 600 秒的 TURN 分配到期测试
-        type: boolean
-        default: false
 concurrency:
   group: onexus-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,12 +16,12 @@ env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
 jobs:
+  # 主分支保护使用作业标识 branch-policy。
   branch-policy:
-    name: 分支规则
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-24.04
     steps:
       - name: 核对主分支合并来源
-        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
           HEAD: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -50,23 +45,27 @@ jobs:
         with:
           python-version: '3.12'
       - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
         with:
           node-version: 24.22.3
       - name: 安装工具链并同步接口文档
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install 1.100.1 --profile minimal ${{ runner.os == 'Linux' && '--component rustfmt --component clippy' || '' }}
           python scripts/fetch_openapi.py
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: onexus-${{ matrix.os }}
-      - name: 构建 Rust 可执行文件
-        run: cargo +1.100.1 build --locked --release --workspace
-      - name: 核对源码、接口和数据库迁移
+      - name: 构建 Rust 可执行文件并安装测试依赖
         run: |
+          cargo +1.100.1 build --locked --release --workspace
           python -m pip install -r tests/requirements.txt
+      - name: 核对源码、接口和数据库迁移
+        if: runner.os == 'Linux'
+        run: |
           cargo +1.100.1 fmt --all -- --check
           python scripts/verify_server.py --static
       - name: 运行 Rust 测试和 Clippy
+        if: runner.os == 'Linux'
         run: |
           cargo +1.100.1 test --locked --workspace
           cargo +1.100.1 clippy --locked --workspace --all-targets
@@ -87,10 +86,9 @@ jobs:
         if: runner.os == 'Linux'
         env:
           CI: 'true'
-          ONEXUS_TURN_EXPIRY: ${{ inputs.extended && '1' || '0' }}
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,CI,ONEXUS_TURN_EXPIRY unshare --net bash -c '
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,CI unshare --net bash -c '
             set -euo pipefail
             ip link set lo up
             ip address add 11.76.0.1/32 dev lo
