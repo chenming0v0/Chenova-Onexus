@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: 维护 · 更新后端依赖锁
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lock-refresh-control-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 核对分支
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == dev || "$REF" == main ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 安装固定版本 Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: 更新依赖并导出差异
+        run: |
+          cargo +1.100.1 update --workspace
+          mkdir -p build/lock-review
+          cp Cargo.lock build/lock-review/Cargo.lock
+          git diff -- Cargo.lock > build/lock-review/Cargo.lock.diff
+      - name: 上传待审阅的锁文件
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-lock-review-${{ github.sha }}-${{ github.run_attempt }}
+          path: build/lock-review/
+          if-no-files-found: error

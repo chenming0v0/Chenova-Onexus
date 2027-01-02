@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+PyYAML==6.0.2
+jsonschema==4.23.0
+cryptography==44.0.2
+aioice==0.10.2
+pexpect==4.9.0; sys_platform == "linux"

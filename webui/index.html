@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https:; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer"><title>辰·枢纽 · 控制面</title>
+  <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><a class="brand" href="./"><span class="mark" aria-hidden="true">枢</span><span>辰·枢纽<small>ONEXUS / CONTROL</small></span></a><span class="version">连接预览 · 0.1.0-control2.1</span></header>
+  <main>
+    <section class="intro"><p class="eyebrow">你的设备，由你掌握</p><h1>连接，从这里开始。</h1><p>查看服务状态、管理自己的设备，确认每一次会话协调。</p></section>
+    <section class="panel" aria-labelledby="server-heading">
+      <div class="section-title"><h2 id="server-heading">控制面状态</h2><span id="connection" class="badge">尚未连接</span></div>
+      <label for="profiles">本页服务器配置档<select id="profiles"><option value="">选择已连接服务器</option></select></label>
+      <form id="server-form" class="inline-form"><label for="api-url">HTTPS API 地址<input id="api-url" type="url" placeholder="https://你的服务器" required spellcheck="false" autocomplete="url"></label><button type="submit">连接服务</button></form>
+      <p id="server-detail" class="muted">使用已信任的服务器地址。自签名证书需先在浏览器中配置相应信任。</p>
+      <div id="features" class="features" aria-label="服务能力"></div>
+    </section>
+    <p id="notice" class="notice" role="status" aria-live="polite">等待连接控制面。</p>
+    <div class="columns">
+      <section class="panel" aria-labelledby="account-heading"><div class="section-title"><h2 id="account-heading">我的账号</h2><span id="account-state" class="muted">未登录</span></div>
+        <form id="login-form"><label for="username">用户名<input id="username" autocomplete="username" pattern="[a-z0-9_]{3,32}" minlength="3" maxlength="32" required></label><label for="password">密码<input id="password" type="password" autocomplete="current-password" minlength="10" aria-describedby="registration-rules" required></label><label for="invite-code">注册邀请码（需要时填写）<input id="invite-code" type="password" autocomplete="off"></label><button type="submit" id="login" disabled>登录</button><button type="button" id="register" class="secondary" disabled>注册本实例账号</button></form>
+        <p id="registration-rules" class="hint">注册密码须为 10–128 位，包含大写字母、小写字母和英文符号（如 .、!）；不强制数字。</p>
+        <button type="button" id="logout" class="secondary" hidden>退出当前账号</button><p class="hint">凭据仅保留在当前页面内存，刷新或切换服务后需重新登录。</p>
+      </section>
+      <section class="panel" aria-labelledby="sessions-heading"><div class="section-title"><h2 id="sessions-heading">设备会话</h2><button id="refresh-sessions" type="button" class="text-button" disabled>刷新</button></div>
+        <form id="device-form"><label for="device-token">本设备令牌<input id="device-token" type="password" placeholder="d1_…" autocomplete="off" spellcheck="false" required></label><button type="submit" class="secondary" id="use-device" disabled>查看本设备会话</button></form>
+        <p class="hint">会话只向参与设备开放。请使用该设备签发的令牌。</p><div id="sessions" class="items"><p class="empty">尚未选择设备身份。</p></div><button id="more-sessions" class="text-button" type="button" hidden>加载更多会话</button>
+      </section>
+    </div>
+    <section class="panel" aria-labelledby="devices-heading"><div class="section-title"><h2 id="devices-heading">我的设备</h2><button id="refresh-devices" type="button" class="text-button" disabled>刷新</button></div><div id="devices" class="device-grid"><p class="empty">登录后可查看设备身份与在线状态。</p></div><button id="more-devices" class="text-button" type="button" hidden>加载更多设备</button></section>
+    <section class="panel" aria-labelledby="relay-heading"><div class="section-title"><h2 id="relay-heading">标准中继与部署</h2><button id="refresh-relay" class="text-button" disabled>刷新</button></div>
+      <p id="relay-config" class="muted">连接服务后读取实际中继配置。</p>
+      <p class="hint">部署配置在服务器上运行 onexus-setup 修改与检查。中继凭据只对明确批准的媒体会话参与设备开放。</p>
+      <h3>中继注册表 · 未校验</h3><p>以下是运营者发布的地址声明，请独立核对证书与运营者；选择其他服务器会清除当前身份。</p><div id="relay-registry" class="items"></div>
+      <div id="relay-secret" hidden><p>临时TURN凭据仅保留在本页。端侧需标准TURN客户端；当前页面不会建立媒体。</p><pre id="relay-credential"></pre><button id="clear-relay-secret" class="secondary">清除显示</button></div>
+    </section>
+    <footer><span>信令批准后，由两端设备完成实际握手。</span><a href="./openapi.yaml">OpenAPI 契约</a><a href="https://github.com/chenming0v0/Chenova-Onexus">源代码 · AGPL-3.0</a></footer>
+  </main>
+</body>
+</html>

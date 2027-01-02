@@ -1,0 +1,51 @@
+[
+  {
+    "name": "turn",
+    "version": "0.17.3",
+    "source": "https://static.crates.io/crates/turn/turn-0.17.3.crate",
+    "sha256": "2d99e003b4c5118d91b258844f1e0f96e32677bd6523205d4b3c0a4dbf684485",
+    "role": "runtime"
+  },
+  {
+    "name": "stun",
+    "version": "0.17.3",
+    "source": "https://static.crates.io/crates/stun/stun-0.17.3.crate",
+    "sha256": "94d8b3188f40c4c2b44afda6efe78ef890bbe9cb6dab86c953f8590081f8101c",
+    "role": "runtime"
+  },
+  {
+    "name": "webrtc-util",
+    "version": "0.17.3",
+    "source": "https://static.crates.io/crates/webrtc-util/webrtc-util-0.17.3.crate",
+    "sha256": "3b5fefd16348c0923d686d02a8d0c3eed16115190fdb64ee163ee4310bbf57e1",
+    "role": "runtime"
+  },
+  {
+    "name": "dialoguer",
+    "version": "0.12.0",
+    "source": "https://static.crates.io/crates/dialoguer/dialoguer-0.12.0.crate",
+    "sha256": "25f104b501bf2364e78d0d3974cbc774f738f5865306ed128e1e0d7499c0ad96",
+    "role": "runtime"
+  },
+  {
+    "name": "async-trait",
+    "version": "0.1.89",
+    "source": "https://static.crates.io/crates/async-trait/async-trait-0.1.89.crate",
+    "sha256": "9035ad2d096bed7955a320ee7e2230574d28fd3c3a0f186cbea1ff3c7eed5dbb",
+    "role": "runtime"
+  },
+  {
+    "name": "aioice",
+    "version": "0.10.2",
+    "source": "https://files.pythonhosted.org/packages/67/04/df7286233f468e19e9bedff023b6b246182f0b2ccb04ceeb69b2994021c6/aioice-0.10.2.tar.gz",
+    "sha256": "bf236c6829ee33c8e540535d31cd5a066b531cb56de2be94c46be76d68b1a806",
+    "role": "cloud-test-only"
+  },
+  {
+    "name": "pexpect",
+    "version": "4.9.0",
+    "source": "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz",
+    "sha256": "ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f",
+    "role": "cloud-test-only"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "name": "onexus-rust-database",
+  "compatibility_date": "2026-12-03",
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "onexus-rust",
+    "database_id": "填写创建D1后返回的UUID"
+  }]
+}

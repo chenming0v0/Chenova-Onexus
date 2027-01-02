@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: 01 · 自动化测试
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ['**/*.md', 'docs/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: onexus-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+jobs:
+  # 主分支保护使用作业标识 branch-policy。
+  branch-policy:
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 1
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 核对主分支合并来源
+        env:
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
+  build:
+    if: github.event_name != 'pull_request'
+    name: 后端接口与会话
+    runs-on: ubuntu-24.04
+    # 日常二进制与测试复用同一套依赖，发行构建仍使用项目原有优化配置。
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: 安装工具链并同步接口文档
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          python scripts/fetch_openapi.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: onexus-ci-linux
+      - name: 构建 Rust 可执行文件并安装测试依赖
+        run: |
+          cargo +1.100.1 build --locked --release --workspace
+          python -m pip install -r tests/requirements.txt
+      - name: 核对源码、接口和数据库迁移
+        run: |
+          cargo +1.100.1 fmt --all -- --check
+          python scripts/verify_server.py --static
+      - name: 运行 Rust 测试
+        run: cargo +1.100.1 test --locked --release --workspace
+      - name: 验证 HTTPS 与 UDP
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --runtime --binaries target/release
+      - name: 验证管理页身份与配置隔离
+        run: node tests/webui_state.mjs
+      - name: 验证注册密码策略
+        run: python -B tests/password_policy.py target/release
+      - name: 验证交互部署向导
+        run: python -B tests/setup_runtime.py target/release
+      - name: 隔离网络中验证标准 TURN 客户端
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CI: 'true'
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,CI unshare --net bash -c '
+            set -euo pipefail
+            ip link set lo up
+            ip address add 11.76.0.1/32 dev lo
+            ONEXUS_ISOLATED_NET=1 "$1" -B tests/relay_runtime.py target/release
+          ' bash "$(command -v python)"

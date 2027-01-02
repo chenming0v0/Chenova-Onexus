@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: 02 · 构建后端与容器镜像
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+permissions:
+  contents: read
+jobs:
+  docker:
+    name: Linux 离线容器镜像
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 同步超仓根目录的唯一 openapi.yaml
+        run: python3 scripts/fetch_openapi.py
+      - uses: docker/setup-buildx-action@v3
+      - name: 构建 Linux 镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: onexus-rust-d1:${{ github.sha }}
+          cache-from: type=gha,scope=onexus-linux-amd64
+          cache-to: type=gha,scope=onexus-linux-amd64,mode=max,ignore-error=true
+      - name: 导出可离线加载的镜像
+        shell: bash
+        run: docker save onexus-rust-d1:${{ github.sha }} | gzip -1 > onexus-linux-amd64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-docker-linux-amd64
+          path: onexus-linux-amd64.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+  build:
+    name: 服务端和部署向导 · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 准备 Rust 和超仓接口文档
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          python scripts/fetch_openapi.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: onexus-${{ matrix.os }}
+      - name: 构建 Rust 可执行文件
+        run: cargo +1.100.1 build --locked --release --workspace
+      - name: 打包二进制、许可证和对应源码
+        env:
+          CI: 'true'
+        run: python scripts/verify_server.py --package --binaries target/release --target '${{ matrix.target }}'
+      - name: 上传发行文件
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Onexus-release-${{ matrix.target }}
+          path: dist/release-upload/
+          compression-level: 0
+          if-no-files-found: error
