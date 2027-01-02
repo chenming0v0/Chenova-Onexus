@@ -66,7 +66,12 @@ async fn refresh_retries_survive_d1_restore_and_logout_is_per_login() {
     let credentials = json!({"username":"recovery_user","password":"Restore-test-password-42"});
     send(api.post("register").json(&credentials), 201).await;
     let legacy = send(api.post("login").json(&credentials), 200).await;
-    assert!(legacy.get("refresh_token").is_none());
+    assert!(
+        legacy["refresh_token"]
+            .as_str()
+            .unwrap()
+            .starts_with("r1_")
+    );
     let login = send(
         api.post("login")
             .header("Prefer", "persistent-session")
@@ -97,17 +102,24 @@ async fn refresh_retries_survive_d1_restore_and_logout_is_per_login() {
     assert_ne!(one["access_token"], two["access_token"]);
     for renewed in [&one, &two] {
         assert_eq!(renewed["account"], login["account"]);
-        assert!(renewed["expires_at"].as_i64().unwrap() >= before + 86_400);
+        assert!(renewed["expires_at"].as_i64().unwrap() >= before + 12 * 3600);
+        assert!(renewed["expires_at"].as_i64().unwrap() <= before + 12 * 3600 + 60);
         assert!(renewed.get("refresh_token").is_none());
     }
     drop(api);
     let fresh = local_pool().await;
     let api = Api::start(&fresh, &url).await;
-    let deadline: i64 = sqlx::query_scalar("SELECT expires_at FROM account_refresh_sessions")
-        .fetch_one(&fresh)
-        .await
-        .unwrap();
-    assert!(deadline >= before + 90 * 86_400);
+    let deadline: i64 = sqlx::query_scalar(
+        "SELECT expires_at FROM account_refresh_sessions WHERE refresh_hash=?",
+    )
+    .bind(crypto::digest(
+        login["refresh_token"].as_str().unwrap().as_bytes(),
+    ))
+    .fetch_one(&fresh)
+    .await
+    .unwrap();
+    assert!(deadline >= before + 30 * 86_400);
+    assert!(deadline <= before + 30 * 86_400 + 60);
     for renewed in [&one, &two] {
         send(api.account(&renewed["access_token"]), 200).await;
     }
@@ -154,18 +166,21 @@ async fn qr_claim_opts_in_independently_and_refresh_only_revoke_is_idempotent() 
         let result = send(poll, 200).await;
         let login = &result["login"];
         assert_eq!(result["state"], "complete");
-        assert_eq!(login.get("refresh_token").is_some(), persistent);
+        assert!(
+            login["refresh_token"]
+                .as_str()
+                .unwrap()
+                .starts_with("r1_")
+        );
         send(api.post(&format!("{path}/poll")).json(&claim), 410).await;
-        if persistent {
-            let refresh = json!({"refresh_token":login["refresh_token"]});
-            let renewed = send(api.post("refresh").json(&refresh), 200).await;
-            for _ in 0..2 {
-                send(api.post("revoke").json(&refresh), 204).await;
-            }
-            send(api.post("refresh").json(&refresh), 401).await;
-            send(api.account(&login["access_token"]), 401).await;
-            send(api.account(&renewed["access_token"]), 401).await;
+        let refresh = json!({"refresh_token":login["refresh_token"]});
+        let renewed = send(api.post("refresh").json(&refresh), 200).await;
+        for _ in 0..2 {
+            send(api.post("revoke").json(&refresh), 204).await;
         }
+        send(api.post("refresh").json(&refresh), 401).await;
+        send(api.account(&login["access_token"]), 401).await;
+        send(api.account(&renewed["access_token"]), 401).await;
     }
     let idle = send(
         api.post("login")
@@ -184,11 +199,68 @@ async fn qr_claim_opts_in_independently_and_refresh_only_revoke_is_idempotent() 
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE account_refresh_sessions SET expires_at=0")
+    sqlx::query("UPDATE account_refresh_sessions SET expires_at=0 WHERE refresh_hash=?")
+        .bind(crypto::digest(
+            idle["refresh_token"].as_str().unwrap().as_bytes(),
+        ))
         .execute(&pool)
         .await
         .unwrap();
     send(api.post("refresh").json(&refresh), 401).await;
     send(api.account(&phone["access_token"]), 200).await;
+    task.abort();
+}
+
+#[tokio::test]
+async fn persistent_login_evicts_oldest_session_instead_of_locking_out_at_quota() {
+    let (_remote, url, task) = mock().await;
+    let pool = local_pool().await;
+    let api = Api::start(&pool, &url).await;
+    let credentials = json!({"username":"quota_user","password":"Restore-test-password-42"});
+    send(api.post("register").json(&credentials), 201).await;
+    let mut refreshes = Vec::new();
+    for index in 0..33 {
+        sqlx::query("DELETE FROM rate_limits")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let login = send(
+            api.post("login")
+                .header("Prefer", "persistent-session")
+                .json(&credentials),
+            200,
+        )
+        .await;
+        let refresh = login["refresh_token"].as_str().unwrap().to_owned();
+        // 让早期登录的到期时间明确更早，验证满额时淘汰最旧会话。
+        sqlx::query("UPDATE account_refresh_sessions SET expires_at=? WHERE refresh_hash=?")
+            .bind(crypto::now() + 1000 + index)
+            .bind(crypto::digest(refresh.as_bytes()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        refreshes.push(refresh);
+    }
+    sqlx::query("DELETE FROM rate_limits")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM account_refresh_sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 32);
+    send(
+        api.post("refresh")
+            .json(&json!({"refresh_token": refreshes[0]})),
+        401,
+    )
+    .await;
+    send(
+        api.post("refresh")
+            .json(&json!({"refresh_token": refreshes[32]})),
+        200,
+    )
+    .await;
     task.abort();
 }

@@ -126,12 +126,7 @@ pub async fn register(
     .await?;
     account(db, &id).await
 }
-pub async fn login(
-    db: &mut SqliteConnection,
-    body: &Value,
-    now: i64,
-    persistent: bool,
-) -> ApiResult<Value> {
+pub async fn login(db: &mut SqliteConnection, body: &Value, now: i64) -> ApiResult<Value> {
     input::fields(body, &["username", "password"], &[])?;
     let name = input::username(body)?;
     let password = input::password(body)?;
@@ -152,7 +147,7 @@ pub async fn login(
         .filter(|r| r.get::<i64, _>("active") == 1 && valid)
         .ok_or_else(|| ApiError::new(401, "INVALID_CREDENTIALS"))?;
     let id: String = row.get("account_id");
-    account_sessions::issue(db, &id, now, persistent).await
+    account_sessions::issue(db, &id, now).await
 }
 pub async fn limits(
     db: &mut SqliteConnection,
@@ -275,20 +270,20 @@ mod tests {
         .unwrap();
         let body = json!({"username":"legacy_user","password":"legacy-password-12"});
         assert!(input::registration_password(&body).is_err());
-        let response = login(&mut db, &body, 2, false).await.unwrap();
-        assert!(response.get("refresh_token").is_none());
-        let persistent = login(&mut db, &body, 2, true).await.unwrap();
-        assert!(
-            persistent["refresh_token"]
-                .as_str()
-                .unwrap()
-                .starts_with("r1_")
-        );
+        let response = login(&mut db, &body, 2).await.unwrap();
+        assert_eq!(response["expires_at"], 2 + 12 * 3600);
+        let refresh = response["refresh_token"].as_str().unwrap();
+        assert!(refresh.starts_with("r1_"));
+        let refresh_expires: i64 = sqlx::query_scalar(
+            "SELECT expires_at FROM account_refresh_sessions WHERE refresh_hash=?",
+        )
+        .bind(crypto::digest(refresh.as_bytes()))
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(refresh_expires, 2 + 30 * 86_400);
         assert_eq!(response["account"]["username"], "legacy_user");
         let wrong = json!({"username":"legacy_user","password":"another-old-password"});
-        assert_eq!(
-            login(&mut db, &wrong, 2, true).await.unwrap_err().status,
-            401
-        );
+        assert_eq!(login(&mut db, &wrong, 2).await.unwrap_err().status, 401);
     }
 }

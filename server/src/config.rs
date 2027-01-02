@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::DeployResult;
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, path::Path};
+use std::{net::IpAddr, net::SocketAddr, path::Path};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +29,8 @@ pub struct Config {
     pub punch_ticket_secret: Option<String>,
     #[serde(default)]
     pub punch_public_endpoints: Vec<crate::punch::Endpoint>,
+    #[serde(default)]
+    pub trusted_proxies: Vec<IpAddr>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +69,17 @@ impl Config {
         }
         if let Ok(endpoints) = std::env::var("PUNCH_PUBLIC_ENDPOINTS") {
             value.punch_public_endpoints = serde_json::from_str(&endpoints)?;
+        }
+        if let Ok(proxies) = std::env::var("TRUSTED_PROXIES") {
+            value.trusted_proxies = proxies
+                .split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(|item| {
+                    item.parse::<IpAddr>()
+                        .map_err(|_| "TRUSTED_PROXIES 包含无效 IP 地址")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
         }
         let account = std::env::var("ONEXUS_D1_ACCOUNT_ID").ok();
         let database = std::env::var("ONEXUS_D1_DATABASE_ID").ok();

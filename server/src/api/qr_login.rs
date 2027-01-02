@@ -79,7 +79,6 @@ pub(super) async fn claim(
     body: &Value,
     now: i64,
     cancel: bool,
-    persistent: bool,
 ) -> ApiResult<Value> {
     input::identifier(id, 32)?;
     input::fields(body, &["claim_secret"], &[])?;
@@ -106,7 +105,7 @@ pub(super) async fn claim(
     // 领取与消费在同一事务内，并复核手机审批时使用的凭据是否仍有效。
     let account: String = sqlx::query_scalar("SELECT a.account_id FROM accounts a JOIN tokens t ON t.account_id=a.account_id WHERE a.account_id=? AND a.active=1 AND t.hash=? AND t.device_id IS NULL AND t.expires_at>?")
         .bind(row.get::<String,_>("approved_account_id")).bind(row.get::<String,_>("approver_token_hash")).bind(now).fetch_optional(&mut *db).await?.ok_or_else(ApiError::conflict)?;
-    let login = account_sessions::issue(db, &account, now, persistent).await?;
+    let login = account_sessions::issue(db, &account, now).await?;
     sqlx::query("UPDATE qr_login_requests SET state='consumed',approved_account_id=NULL,approver_token_hash=NULL WHERE request_id=?").bind(id).execute(db).await?;
     Ok(json!({"state":"complete","login":login}))
 }

@@ -6,7 +6,7 @@ mod tests;
 use crate::{DeployResult, crypto};
 pub use client::Config;
 use serde_json::{Value, json};
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -15,6 +15,7 @@ use std::sync::{
 pub struct Persistence {
     client: client::Client,
     uncertain: AtomicBool,
+    commit_lock: tokio::sync::Mutex<()>,
 }
 impl Persistence {
     pub async fn start(
@@ -37,6 +38,7 @@ impl Persistence {
         let this = Arc::new(Self {
             client,
             uncertain: AtomicBool::new(false),
+            commit_lock: tokio::sync::Mutex::new(()),
         });
         let mut tx = pool.begin().await?;
         local::install(&mut tx).await?;
@@ -112,7 +114,21 @@ impl Persistence {
     pub fn healthy(&self) -> bool {
         !self.uncertain.load(Ordering::Acquire)
     }
+    pub async fn recover(&self, db: &mut SqliteConnection) -> DeployResult<bool> {
+        let _guard = self.commit_lock.lock().await;
+        if self.healthy() {
+            return Ok(true);
+        }
+        let remote = self.client.revision().await?;
+        let local = local::revision(db).await?;
+        if local.as_deref() == Some(remote.as_str()) {
+            self.uncertain.store(false, Ordering::Release);
+            return Ok(true);
+        }
+        Ok(false)
+    }
     pub async fn commit(&self, mut tx: Transaction<'_, Sqlite>) -> DeployResult<()> {
+        let _guard = self.commit_lock.lock().await;
         if !self.healthy() {
             return Err("D1 提交结果不确定；需重启以恢复持久状态".into());
         }
@@ -125,7 +141,7 @@ impl Persistence {
         let next = crypto::id()?;
         let payload = serde_json::to_string(&changes)?;
         // 网络超时、任务取消、远端成功后本地失败均禁止继续使用旧身份状态。
-        // 下一次启动以 D1 为准恢复，避免撤销凭据后又被本地旧数据复活。
+        // 核对远端版本仍与本地一致时可就地恢复，否则重启以 D1 为准恢复。
         self.uncertain.store(true, Ordering::Release);
         self.client.write(&previous, &next, &payload).await?;
         local::checkpoint(&mut tx, &next).await?;

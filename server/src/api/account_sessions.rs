@@ -4,21 +4,11 @@ use crate::{
     crypto,
     error::{ApiError, ApiResult},
 };
-use axum::http::HeaderMap;
 use serde_json::{Value, json};
 use sqlx::{Row, SqliteConnection};
 
-const ACCESS_TTL: i64 = 86_400;
-const REFRESH_TTL: i64 = 90 * ACCESS_TTL;
-
-pub(super) fn persistent(headers: &HeaderMap) -> bool {
-    headers
-        .get_all("prefer")
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .any(|pref| pref.trim().eq_ignore_ascii_case("persistent-session"))
-}
+const ACCESS_TTL: i64 = 12 * 3600;
+const REFRESH_TTL: i64 = 30 * 86_400;
 
 async fn issue_access(db: &mut SqliteConnection, id: &str, now: i64) -> ApiResult<(String, Value)> {
     let token = crypto::token("a1_")?;
@@ -37,28 +27,46 @@ async fn issue_access(db: &mut SqliteConnection, id: &str, now: i64) -> ApiResul
     ))
 }
 
-pub(super) async fn issue(
-    db: &mut SqliteConnection,
-    id: &str,
-    now: i64,
-    persistent: bool,
-) -> ApiResult<Value> {
+pub(super) async fn issue(db: &mut SqliteConnection, id: &str, now: i64) -> ApiResult<Value> {
     // 每个长期登录占一个名额，续期期间并存的访问令牌共享这个名额。
     let count: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM account_refresh_sessions WHERE account_id=?1 AND expires_at>?2) +
-         (SELECT count(*) FROM tokens t WHERE t.account_id=?1 AND t.device_id IS NULL AND t.expires_at>?2
-          AND NOT EXISTS (SELECT 1 FROM account_refresh_sessions s WHERE s.current_access_hash=t.hash OR s.previous_access_hash=t.hash))"
-    ).bind(id).bind(now).fetch_one(&mut *db).await?;
+        "SELECT (SELECT count(*) FROM account_refresh_sessions WHERE account_id=? AND expires_at>?) + (SELECT count(*) FROM tokens t WHERE t.account_id=? AND t.device_id IS NULL AND t.expires_at>? AND NOT EXISTS (SELECT 1 FROM account_refresh_sessions s WHERE s.current_access_hash=t.hash OR s.previous_access_hash=t.hash))",
+    )
+    .bind(id)
+    .bind(now)
+    .bind(id)
+    .bind(now)
+    .fetch_one(&mut *db)
+    .await?;
     if count >= 32 {
-        return Err(ApiError::quota());
+        // 达到 32 个上限时优先淘汰最早到期的旧登录，避免用户在 30 天内被拒绝登录。
+        let mut excess = count - 31;
+        let deleted = sqlx::query(
+            "DELETE FROM tokens WHERE hash IN (SELECT t.hash FROM tokens t WHERE t.account_id=? AND t.device_id IS NULL AND t.expires_at>? AND NOT EXISTS (SELECT 1 FROM account_refresh_sessions s WHERE s.current_access_hash=t.hash OR s.previous_access_hash=t.hash) ORDER BY t.expires_at ASC, t.hash ASC LIMIT ?)",
+        )
+        .bind(id)
+        .bind(now)
+        .bind(excess)
+        .execute(&mut *db)
+        .await?
+        .rows_affected() as i64;
+        excess -= deleted;
+        if excess > 0 {
+            sqlx::query(
+                "DELETE FROM account_refresh_sessions WHERE refresh_hash IN (SELECT refresh_hash FROM account_refresh_sessions WHERE account_id=? AND expires_at>? ORDER BY expires_at ASC, refresh_hash ASC LIMIT ?)",
+            )
+            .bind(id)
+            .bind(now)
+            .bind(excess)
+            .execute(&mut *db)
+            .await?;
+        }
     }
     let (access_hash, mut session) = issue_access(db, id, now).await?;
-    if persistent {
-        let refresh = crypto::token("r1_")?;
-        sqlx::query("INSERT INTO account_refresh_sessions(refresh_hash,account_id,expires_at,current_access_hash) VALUES(?,?,?,?)")
-            .bind(crypto::digest(refresh.as_bytes())).bind(id).bind(now + REFRESH_TTL).bind(access_hash).execute(db).await?;
-        session["refresh_token"] = json!(refresh);
-    }
+    let refresh = crypto::token("r1_")?;
+    sqlx::query("INSERT INTO account_refresh_sessions(refresh_hash,account_id,expires_at,current_access_hash) VALUES(?,?,?,?)")
+        .bind(crypto::digest(refresh.as_bytes())).bind(id).bind(now + REFRESH_TTL).bind(access_hash).execute(db).await?;
+    session["refresh_token"] = json!(refresh);
     Ok(session)
 }
 

@@ -14,6 +14,8 @@ struct Mock {
     pool: SqlitePool,
     calls: AtomicUsize,
     lose_response: AtomicBool,
+    fail_revisions: AtomicBool,
+    reject_updates: AtomicBool,
 }
 async fn query(State(mock): State<Arc<Mock>>, request: Request) -> (StatusCode, String) {
     assert_eq!(request.headers()["authorization"], "Bearer test-token");
@@ -21,6 +23,12 @@ async fn query(State(mock): State<Arc<Mock>>, request: Request) -> (StatusCode, 
     let body: Value =
         serde_json::from_slice(&to_bytes(request.into_body(), 2_000_000).await.unwrap()).unwrap();
     let sql = body["sql"].as_str().unwrap();
+    if sql.starts_with("SELECT revision") && mock.fail_revisions.load(Ordering::SeqCst) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "revision unavailable".into());
+    }
+    if sql.starts_with("UPDATE") && mock.reject_updates.load(Ordering::SeqCst) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "write rejected".into());
+    }
     let mut query = sqlx::query(sql);
     for param in body["params"].as_array().unwrap() {
         query = query.bind(param.as_str().unwrap());
@@ -61,6 +69,8 @@ async fn mock() -> (Arc<Mock>, String, tokio::task::JoinHandle<()>) {
         pool,
         calls: AtomicUsize::new(0),
         lose_response: AtomicBool::new(false),
+        fail_revisions: AtomicBool::new(false),
+        reject_updates: AtomicBool::new(false),
     });
     let app = Router::new()
         .route("/query", post(query))
@@ -217,8 +227,10 @@ async fn uncertain_remote_commit_recovers_on_restart() {
         .await
         .unwrap();
     remote.lose_response.store(true, Ordering::SeqCst);
+    remote.fail_revisions.store(true, Ordering::SeqCst);
     assert!(persistence.commit(tx).await.is_err());
     assert!(!persistence.healthy());
+    remote.fail_revisions.store(false, Ordering::SeqCst);
     let active: i64 = sqlx::query_scalar("SELECT active FROM accounts")
         .fetch_one(&pool)
         .await
@@ -233,6 +245,53 @@ async fn uncertain_remote_commit_recovers_on_restart() {
         .await
         .unwrap();
     assert_eq!(active, 0);
+    task.abort();
+}
+
+#[tokio::test]
+async fn transient_write_response_loss_succeeds_without_uncertain() {
+    let (remote, url, task) = mock().await;
+    let pool = local_pool().await;
+    account(&pool).await;
+    let persistence = Persistence::connect(&pool, client::Client::testing(url))
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE accounts SET active=0")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    remote.lose_response.store(true, Ordering::SeqCst);
+    persistence.commit(tx).await.unwrap();
+    assert!(persistence.healthy());
+    let active: i64 = sqlx::query_scalar("SELECT active FROM accounts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(active, 0);
+    task.abort();
+}
+
+#[tokio::test]
+async fn recover_clears_uncertain_when_revision_matches() {
+    let (remote, url, task) = mock().await;
+    let pool = local_pool().await;
+    account(&pool).await;
+    let persistence = Persistence::connect(&pool, client::Client::testing(url))
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE accounts SET active=0")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    remote.reject_updates.store(true, Ordering::SeqCst);
+    assert!(persistence.commit(tx).await.is_err());
+    assert!(!persistence.healthy());
+    remote.reject_updates.store(false, Ordering::SeqCst);
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(persistence.recover(&mut conn).await.unwrap());
+    assert!(persistence.healthy());
     task.abort();
 }
 
@@ -311,11 +370,6 @@ async fn initial_import_response_loss_can_recover_original_local_accounts() {
     let pool = local_pool().await;
     account(&pool).await;
     remote.lose_response.store(true, Ordering::SeqCst);
-    assert!(
-        Persistence::connect(&pool, client::Client::testing(url.clone()))
-            .await
-            .is_err()
-    );
     let recovered = Persistence::connect(&pool, client::Client::testing(url.clone()))
         .await
         .unwrap();
@@ -360,6 +414,47 @@ async fn verification_code_survives_remote_restore_after_rotation() {
         .await
         .unwrap();
     assert_eq!(row.get::<String, _>("verification_code"), "ZYXWV98765");
+    task.abort();
+}
+
+#[tokio::test]
+async fn restore_clears_transient_tables_with_foreign_keys_before_devices() {
+    let (_remote, url, task) = mock().await;
+    let pool = local_pool().await;
+    account(&pool).await;
+    sqlx::query("INSERT INTO devices(device_id,verification_code,account_id,public_key,display_name,platform,created_at) VALUES('device','0123456789','account','key','host','windows',1)")
+        .execute(&pool).await.unwrap();
+    let first = Persistence::connect(&pool, client::Client::testing(url.clone()))
+        .await
+        .unwrap();
+    // 写入依赖 devices/accounts 外键的短时表记录，再模拟 D1 版本变化触发本地 restore。
+    sqlx::query("INSERT INTO sponsored_routes(route_id,session_id,sponsor,sponsor_token,guest_id,guest_key,issuer,sponsor_nonce,guest_nonce,expires_at) VALUES('r1','s1','device','tok','g1','gk','iss','sn','gn',9999999999)")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO assist_codes(device_id,challenge_id,code_digest,expires_at) VALUES('device','c1','d1',9999999999)")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO qr_login_requests(request_id,claim_hash,device_name,verification_code,expires_at,state,approved_account_id,approver_token_hash) VALUES('q1','ch','pc','123456',9999999999,'approved','account','th')")
+        .execute(&pool).await.unwrap();
+    let other = local_pool().await;
+    let second = Persistence::connect(&other, client::Client::testing(url.clone()))
+        .await
+        .unwrap();
+    let mut tx = other.begin().await.unwrap();
+    sqlx::query("UPDATE accounts SET username='updated'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    second.commit(tx).await.unwrap();
+    drop(first);
+    // 重新连接带外键的本地库，验证 restore 不会触发 FOREIGN KEY constraint failed。
+    let recovered = Persistence::connect(&pool, client::Client::testing(url))
+        .await
+        .unwrap();
+    assert!(recovered.healthy());
+    let username: String = sqlx::query_scalar("SELECT username FROM accounts WHERE account_id='account'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(username, "updated");
     task.abort();
 }
 

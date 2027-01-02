@@ -33,7 +33,11 @@ use axum::{
 };
 use serde_json::{Value, json};
 use sqlx::{SqliteConnection, SqlitePool};
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::sync::Semaphore;
 
 pub const OPERATIONS: &[(&str, &str, &str)] = &[
@@ -298,6 +302,40 @@ async fn handle(
         cors,
     )
 }
+fn client_ip(trusted: &[IpAddr], peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    let peer_ip = peer.ip().to_canonical();
+    let is_trusted = |ip: IpAddr| trusted.iter().any(|item| item.to_canonical() == ip);
+    if !is_trusted(peer_ip) {
+        return peer_ip;
+    }
+    'xff: for header in headers.get_all("x-forwarded-for").iter().rev() {
+        let Ok(value) = header.to_str() else {
+            break;
+        };
+        for item in value.rsplit(',') {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(ip) = trimmed.parse::<IpAddr>().map(|ip| ip.to_canonical()) else {
+                break 'xff;
+            };
+            if !is_trusted(ip) {
+                return ip;
+            }
+        }
+    }
+    if let Some(ip) = headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<IpAddr>().ok())
+        .map(|ip| ip.to_canonical())
+    {
+        return ip;
+    }
+    peer_ip
+}
+
 async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Response> {
     let (parts, body) = request.into_parts();
     let path = parts.uri.path();
@@ -357,14 +395,15 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
         }
         Value::Null
     };
+    let client = client_ip(&app.config.trusted_proxies, peer, &parts.headers);
     let mut tx = app.pool.begin().await?;
     if app.persistence.as_ref().is_some_and(|p| !p.healthy()) {
         return Err(ApiError::new(503, "STORE_UNAVAILABLE"));
     }
     let now = crypto::now();
     store::maintain(&mut tx, now).await?;
-    // 所有请求先按实际 socket IP 限频；不信任客户端伪造的转发头。
-    if let Err(error) = store::rate(&mut tx, &format!("ip:{}", peer.ip()), 120, 60, now).await {
+    // 默认按 socket IP；仅受信代理转发头可替代。
+    if let Err(error) = store::rate(&mut tx, &format!("ip:{client}"), 120, 60, now).await {
         crate::d1::commit(tx, app.persistence.as_deref()).await?;
         return Err(error);
     }
@@ -398,7 +437,7 @@ async fn process(app: &App, peer: SocketAddr, request: Request) -> ApiResult<Res
     if let Err(error) = auth::limits(
         &mut tx,
         principal.as_ref(),
-        &peer.ip().to_string(),
+        &client.to_string(),
         operation,
         &value,
         now,
@@ -479,23 +518,12 @@ async fn dispatch(
         "poll_qr_login" | "cancel_qr_login" => {
             return Ok((
                 200,
-                qr_login::claim(
-                    db,
-                    id,
-                    body,
-                    now,
-                    op == "cancel_qr_login",
-                    account_sessions::persistent(headers),
-                )
-                .await?,
+                qr_login::claim(db, id, body, now, op == "cancel_qr_login").await?,
             ));
         }
         "register_account" => return Ok((201, auth::register(db, config, body, now).await?)),
         "login" => {
-            return Ok((
-                200,
-                auth::login(db, body, now, account_sessions::persistent(headers)).await?,
-            ));
+            return Ok((200, auth::login(db, body, now).await?));
         }
         "refresh_account_session" => {
             return Ok((200, account_sessions::renew(db, body, now).await?));

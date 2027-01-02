@@ -219,6 +219,7 @@ async fn initialize_stage(
         punch_bind: None,
         punch_ticket_secret: None,
         punch_public_endpoints: Vec::new(),
+        trusted_proxies: Vec::new(),
     };
     config.validate()?;
     let mut staged = config.clone();
@@ -303,20 +304,47 @@ pub async fn serve(config: Config) -> DeployResult<()> {
     let maintenance_pool = pool.clone();
     let maintenance = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
+        let mut ticks = 0u64;
         loop {
             tick.tick().await;
-            let Ok(mut tx) = maintenance_pool.begin().await else {
-                continue;
-            };
-            if store::maintain(&mut tx, crypto::now()).await.is_ok() {
-                let _ = crate::d1::commit(tx, maintenance_persistence.as_deref()).await;
-            }
+            ticks += 1;
             if maintenance_persistence
                 .as_ref()
                 .is_some_and(|p| !p.healthy())
             {
-                maintenance_handle.graceful_shutdown(Some(Duration::from_secs(5)));
-                break;
+                let Some(persistence) = maintenance_persistence.as_ref() else {
+                    continue;
+                };
+                match maintenance_pool.acquire().await {
+                    Ok(mut conn) => match persistence.recover(&mut conn).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            maintenance_handle.graceful_shutdown(Some(Duration::from_secs(5)));
+                            break;
+                        }
+                        Err(error) => {
+                            log::warn!("D1 状态恢复暂未完成，稍后重试: {error}");
+                        }
+                    },
+                    Err(error) => {
+                        log::warn!("获取本地连接以恢复 D1 状态失败: {error}");
+                    }
+                }
+                continue;
+            }
+            let Ok(mut tx) = maintenance_pool.begin().await else {
+                continue;
+            };
+            let maintained = store::maintain(&mut tx, crypto::now()).await.is_ok();
+            let purged = if maintained && ticks.is_multiple_of(120) {
+                store::purge_persistent(&mut tx, crypto::now())
+                    .await
+                    .is_ok()
+            } else {
+                maintained
+            };
+            if purged {
+                let _ = crate::d1::commit(tx, maintenance_persistence.as_deref()).await;
             }
         }
     });

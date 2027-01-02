@@ -149,6 +149,9 @@ pub async fn checkpoint(db: &mut SqliteConnection, revision: &str) -> DeployResu
 pub async fn restore(db: &mut SqliteConnection, records: &[Value]) -> DeployResult<()> {
     // 恢复身份数据时丢弃短时状态，避免重放旧授权和在线租约。
     for table in [
+        "sponsored_routes",
+        "assist_codes",
+        "qr_login_requests",
         "candidates",
         "events",
         "idempotency",

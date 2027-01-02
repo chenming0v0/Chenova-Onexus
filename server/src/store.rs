@@ -232,8 +232,6 @@ pub async fn maintain(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
         "DELETE FROM sponsored_routes WHERE expires_at<=?",
         "DELETE FROM assist_codes WHERE expires_at<=?",
         "DELETE FROM events WHERE expires_at<=?",
-        "DELETE FROM tokens WHERE expires_at<=?",
-        "DELETE FROM account_refresh_sessions WHERE expires_at<=?",
         "DELETE FROM idempotency WHERE expires_at<=?",
         "DELETE FROM rate_limits WHERE expires_at<=?",
     ] {
@@ -251,5 +249,16 @@ pub async fn maintain(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
         .bind(now - 300)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// 清理需要同步到 D1 的过期凭据，降低高频维护事务对 D1 的写入压力。
+pub async fn purge_persistent(db: &mut SqliteConnection, now: i64) -> ApiResult<()> {
+    for sql in [
+        "DELETE FROM tokens WHERE expires_at<=?",
+        "DELETE FROM account_refresh_sessions WHERE expires_at<=?",
+    ] {
+        sqlx::query(sql).bind(now).execute(&mut *db).await?;
+    }
     Ok(())
 }
